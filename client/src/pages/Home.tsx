@@ -77,11 +77,10 @@ type View =
   | "reports"
   | "settings"
   | "data";
-const viewHash: Record<View, string> = {
+const viewHash: Record<Exclude<View, "separateInventory">, string> = {
   dashboard: "dashboard",
   sales: "sales",
   inventory: "inventory",
-  separateInventory: "separate-inventory",
   money: "money",
   reports: "reports",
   settings: "settings",
@@ -344,7 +343,6 @@ const nav: Array<{ key: View; label: string; icon: typeof LayoutDashboard }> = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { key: "sales", label: "Sales", icon: ReceiptText },
   { key: "inventory", label: "Inventory", icon: Package },
-  { key: "separateInventory", label: "Separate Inventory", icon: Boxes },
   { key: "money", label: "Money", icon: Wallet },
   { key: "reports", label: "Reports", icon: BarChart3 },
   { key: "data", label: "Data & Backups", icon: DatabaseBackup },
@@ -1668,9 +1666,10 @@ export default function Home() {
           : new Date(`${entry.date}T12:00:00`).getUTCDate(),
   }));
   const handleNav = (next: View) => {
-    setView(next);
+    const safeNext = next === "separateInventory" ? "dashboard" : next;
+    setView(safeNext);
     setMobileNav(false);
-    window.location.hash = viewHash[next];
+    window.location.hash = viewHash[safeNext];
   };
   const submitSale = (event: React.FormEvent) => {
     event.preventDefault();
@@ -1695,7 +1694,7 @@ export default function Home() {
     {
       label: "Operations",
       items: visibleNav.filter(item =>
-        ["sales", "inventory", "separateInventory", "money", "transition"].includes(item.key)
+        ["sales", "inventory", "money", "transition"].includes(item.key)
       ),
     },
     { label: "Analytics", items: visibleNav.filter(item => item.key === "reports") },
