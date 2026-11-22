@@ -354,6 +354,16 @@ export const appRouter = router({
             )
             .min(1)
             .optional(),
+          capitalTargets: z
+            .array(
+              z.object({
+                ownerId: z.number().int().positive(),
+                boxes: z.number().min(0).max(100_000),
+                capitalPesos: z.number().min(0).max(1_000_000_000),
+              })
+            )
+            .max(2)
+            .optional(),
         })
       )
       .mutation(({ ctx, input }) =>

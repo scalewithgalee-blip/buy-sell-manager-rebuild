@@ -729,6 +729,9 @@ export default function Home() {
   });
   const [profitShareMode, setProfitShareMode] = useState<"automatic" | "manual">("automatic");
   const [manualShareInputs, setManualShareInputs] = useState<Record<number, string>>({});
+  const [capitalPositionInputs, setCapitalPositionInputs] = useState<
+    Record<number, { boxes: string; capitalPesos: string }>
+  >({});
   const [separateAuditFilter, setSeparateAuditFilter] = useState({
     type: "all",
     category: "all",
@@ -1172,7 +1175,21 @@ export default function Home() {
       ).toFixed(2);
     }
     setManualShareInputs(next);
-  }, [profitLedgerQuery.data]);
+    const nextCapitalPositions: Record<
+      number,
+      { boxes: string; capitalPesos: string }
+    > = {};
+    const boxCostPesos = Number(dashboard.settings.boxCostCentavos ?? 0) / 100;
+    for (const owner of profitLedgerQuery.data.ownerSummaries ?? []) {
+      if (owner.name !== "Gale" && owner.name !== "Nikki") continue;
+      const capitalPesos = Number(owner.currentCapitalCentavos ?? 0) / 100;
+      nextCapitalPositions[owner.id] = {
+        boxes: boxCostPesos > 0 ? (capitalPesos / boxCostPesos).toFixed(2) : "0.00",
+        capitalPesos: capitalPesos.toFixed(2),
+      };
+    }
+    setCapitalPositionInputs(nextCapitalPositions);
+  }, [dashboard.settings.boxCostCentavos, profitLedgerQuery.data]);
   const addSale = trpc.business.addSale.useMutation({
     onSuccess: (result, variables) => {
       const beforeUnits = dashboard.periods.week.unitsSold;
@@ -3415,6 +3432,25 @@ export default function Home() {
                   Number(owner.currentProfitShareBasisPoints ?? owner.shareBasisPoints ?? 0) / 100
               ),
             }));
+            const boxCostPesos = Number(dashboard.settings.boxCostCentavos ?? 0) / 100;
+            const capitalTargets = owners.map((owner: any) => ({
+              ownerId: owner.id,
+              boxes: Number(capitalPositionInputs[owner.id]?.boxes ?? 0),
+              capitalPesos: Number(capitalPositionInputs[owner.id]?.capitalPesos ?? 0),
+            }));
+            if (
+              capitalTargets.some(
+                (target: { boxes: number; capitalPesos: number }) =>
+                  !Number.isFinite(target.boxes) ||
+                  !Number.isFinite(target.capitalPesos) ||
+                  target.boxes < 0 ||
+                  target.capitalPesos < 0 ||
+                  Math.abs(target.boxes * boxCostPesos - target.capitalPesos) > 0.01
+              )
+            ) {
+              toast.error("Each owner's capital must equal their boxes multiplied by the configured box cost.");
+              return;
+            }
             if (
               profitShareMode === "manual" &&
               Math.abs(shares.reduce((total: number, share: { sharePercent: number }) => total + share.sharePercent, 0) - 100) > 0.001
@@ -3422,7 +3458,7 @@ export default function Home() {
               toast.error("Manual owner shares must total exactly 100%.");
               return;
             }
-            updateOwnershipRules.mutate({ mode: profitShareMode, shares });
+            updateOwnershipRules.mutate({ mode: profitShareMode, shares, capitalTargets });
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -3447,6 +3483,74 @@ export default function Home() {
               <p className="font-semibold text-[#17182b]">Manual percentages</p>
               <p className="mt-1 text-xs leading-5 text-[#8d90a2]">Enter the future profit share for each visible owner.</p>
             </button>
+          </div>
+          <div className="mt-4 rounded-xl border border-[#e8e9f1] bg-[#fbfbfe] p-4">
+            <p className="font-semibold text-[#17182b]">Current capital position</p>
+            <p className="mt-1 text-xs leading-5 text-[#8d90a2]">
+              Edit either field for each owner. The other field updates using the configured box cost of {peso(dashboard.settings.boxCostCentavos ?? 0)}. Saving posts only the current-position difference; historical capital and profit allocations stay unchanged.
+            </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {profitLedger.ownerSummaries
+                .filter((owner: any) => owner.name === "Gale" || owner.name === "Nikki")
+                .map((owner: any) => {
+                  const values = capitalPositionInputs[owner.id] ?? {
+                    boxes: "0.00",
+                    capitalPesos: "0.00",
+                  };
+                  const boxCostPesos = Number(dashboard.settings.boxCostCentavos ?? 0) / 100;
+                  return (
+                    <div key={owner.id} className="rounded-lg border border-[#e8e9f1] bg-white p-3">
+                      <p className="text-sm font-semibold text-[#2d3040]">{owner.name}</p>
+                      <label className="mt-3 block text-xs font-semibold text-[#64687b]">
+                        Boxes
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={values.boxes}
+                          onChange={event => {
+                            const boxes = event.target.value;
+                            setCapitalPositionInputs(current => ({
+                              ...current,
+                              [owner.id]: {
+                                boxes,
+                                capitalPesos:
+                                  boxCostPesos > 0
+                                    ? (Number(boxes || 0) * boxCostPesos).toFixed(2)
+                                    : "0.00",
+                              },
+                            }));
+                          }}
+                          className="field mt-1"
+                        />
+                      </label>
+                      <label className="mt-3 block text-xs font-semibold text-[#64687b]">
+                        Current capital total (₱)
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={values.capitalPesos}
+                          onChange={event => {
+                            const capitalPesos = event.target.value;
+                            setCapitalPositionInputs(current => ({
+                              ...current,
+                              [owner.id]: {
+                                boxes:
+                                  boxCostPesos > 0
+                                    ? (Number(capitalPesos || 0) / boxCostPesos).toFixed(2)
+                                    : "0.00",
+                                capitalPesos,
+                              },
+                            }));
+                          }}
+                          className="field mt-1"
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+            </div>
           </div>
           {profitShareMode === "manual" && (
             <div className="mt-4 grid gap-3 sm:grid-cols-2">

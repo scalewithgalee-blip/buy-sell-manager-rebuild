@@ -4687,6 +4687,11 @@ export async function updateOwnershipRules(
   input: {
     mode: "automatic" | "manual";
     shares?: { ownerId: number; sharePercent: number }[];
+    capitalTargets?: {
+      ownerId: number;
+      boxes: number;
+      capitalPesos: number;
+    }[];
   }
 ) {
   await ensureBusinessSetup(userId);
@@ -4702,6 +4707,24 @@ export async function updateOwnershipRules(
   const dad = ownerRows.find(owner => owner.name === "Nikki's Dad");
   if (!settings || !gale || !nikki || !dad)
     throw new Error("Gale, Nikki, and Nikki's Dad must exist before updating profit shares.");
+
+  const targetOwners = new Map(
+    [gale, nikki].map(owner => [owner.id, owner] as const)
+  );
+  for (const target of input.capitalTargets ?? []) {
+    if (!targetOwners.has(target.ownerId))
+      throw new Error("Capital settings may only be changed for Gale or Nikki.");
+    if (!Number.isFinite(target.boxes) || target.boxes < 0)
+      throw new Error("Owner box equivalents must be zero or greater.");
+    if (!Number.isFinite(target.capitalPesos) || target.capitalPesos < 0)
+      throw new Error("Owner capital must be zero or greater.");
+    const expectedCapitalPesos =
+      (target.boxes * settings.boxCostCentavos) / 100;
+    if (Math.abs(expectedCapitalPesos - target.capitalPesos) > 0.01)
+      throw new Error(
+        `Capital for ${targetOwners.get(target.ownerId)?.name ?? "owner"} must equal boxes multiplied by the configured box cost.`
+      );
+  }
 
   const capitalRows = await db
     .select()
@@ -4720,13 +4743,21 @@ export async function updateOwnershipRules(
               : 0),
         0
       );
+  const targetCapitalByOwner = new Map(
+    (input.capitalTargets ?? []).map(target => [
+      target.ownerId,
+      Math.round(target.capitalPesos * 100),
+    ])
+  );
+  const effectiveCapitalForOwner = (ownerId: number) =>
+    targetCapitalByOwner.get(ownerId) ?? capitalForOwner(ownerId);
   const capitalSnapshot = calculateCapitalBasedProfitShares(
-    capitalForOwner(gale.id),
-    capitalForOwner(nikki.id)
+    effectiveCapitalForOwner(gale.id),
+    effectiveCapitalForOwner(nikki.id)
   );
   const boxShares = calculateBoxBasedProfitShares(
-    capitalForOwner(gale.id) / Math.max(1, settings.boxCostCentavos),
-    capitalForOwner(nikki.id) / Math.max(1, settings.boxCostCentavos)
+    effectiveCapitalForOwner(gale.id) / Math.max(1, settings.boxCostCentavos),
+    effectiveCapitalForOwner(nikki.id) / Math.max(1, settings.boxCostCentavos)
   );
   const automaticShares = {
     ...capitalSnapshot,
@@ -4734,6 +4765,24 @@ export async function updateOwnershipRules(
     nikkiShareBasisPoints: boxShares.nikkiShareBasisPoints,
     dadShareBasisPoints: boxShares.dadShareBasisPoints,
   };
+  const capitalDate = new Date().toISOString().slice(0, 10);
+  for (const target of input.capitalTargets ?? []) {
+    const currentCapitalCentavos = capitalForOwner(target.ownerId);
+    const targetCapitalCentavos = Math.round(target.capitalPesos * 100);
+    const deltaCentavos = targetCapitalCentavos - currentCapitalCentavos;
+    if (deltaCentavos === 0) continue;
+    const ownerName = targetOwners.get(target.ownerId)?.name ?? "Owner";
+    await addCapitalTransaction(userId, {
+      date: capitalDate,
+      ownerId: target.ownerId,
+      transactionType:
+        deltaCentavos > 0 ? "capital_contribution" : "capital_withdrawal",
+      status: "posted",
+      amountPesos: Math.abs(deltaCentavos) / 100,
+      description: `${ownerName} current capital position adjustment`,
+      notes: `Set through profit-share settings to ${target.boxes} boxes / ₱${target.capitalPesos.toFixed(2)} current capital. Historical capital transactions and profit allocations were not changed.`,
+    });
+  }
   const shareBasisPoints =
     input.mode === "automatic"
       ? new Map<number, number>([
