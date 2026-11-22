@@ -676,7 +676,7 @@ export default function Home() {
     notes: "",
   });
   const [sharedReconciliation, setSharedReconciliation] = useState({
-    date: daysAgo(1),
+    date: today(),
     inventoryUnits: "",
     cashLeft: "",
     notes: "",
@@ -1299,7 +1299,7 @@ export default function Home() {
           `Reconciliation saved: ${number(result.inventoryUnits)} units and ${peso(result.cashLeftCentavos)} cash left.`
         );
         setSharedReconciliation({
-          date: daysAgo(1),
+          date: today(),
           inventoryUnits: "",
           cashLeft: "",
           notes: "",
