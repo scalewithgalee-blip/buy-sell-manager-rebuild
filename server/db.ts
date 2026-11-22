@@ -1924,6 +1924,26 @@ export function calculateCapitalBasedProfitShares(
     dadShareBasisPoints: 0,
   };
 }
+export function calculateBoxBasedProfitShares(
+  galeBoxes: number,
+  nikkiBoxes: number
+) {
+  const gale = Math.max(0, Number(galeBoxes) || 0);
+  const nikki = Math.max(0, Number(nikkiBoxes) || 0);
+  const totalBoxes = gale + nikki;
+  if (totalBoxes <= 0)
+    throw new Error("Gale and Nikki must have positive box ownership before calculating profit shares.");
+  const galeShareBasisPoints = Math.round((gale * 10_000) / totalBoxes);
+  return {
+    galeBoxes: gale,
+    nikkiBoxes: nikki,
+    totalBoxes,
+    galeShareBasisPoints,
+    nikkiShareBasisPoints: 10_000 - galeShareBasisPoints,
+    dadShareBasisPoints: 0,
+  };
+}
+
 export function buildCapitalHistoryTimeline(
   entries: Array<{
     id: number;
@@ -2034,7 +2054,7 @@ async function ensureCapitalBasedProfitSnapshot(
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database is unavailable.");
-  const [ownerRows, capitalRows, ruleRows] = await Promise.all([
+  const [ownerRows, capitalRows, ruleRows, settingsRows] = await Promise.all([
     db.select().from(owners).where(eq(owners.active, true)),
     db
       .select()
@@ -2050,6 +2070,7 @@ async function ensureCapitalBasedProfitSnapshot(
       .from(ownershipRules)
       .where(lt(ownershipRules.effectiveFrom, nextDay(saleDate)))
       .orderBy(desc(ownershipRules.effectiveFrom)),
+    db.select().from(businessSettings).limit(1),
   ]);
   const gale = ownerRows.find(owner => owner.name === "Gale");
   const nikki = ownerRows.find(owner => owner.name === "Nikki");
@@ -2084,6 +2105,32 @@ async function ensureCapitalBasedProfitSnapshot(
   ruleRows.forEach(rule => {
     if (!latestByOwner.has(rule.ownerId)) latestByOwner.set(rule.ownerId, rule);
   });
+  if (settingsRows[0]?.profitShareMode === "manual") {
+    const manualShares = {
+      galeShareBasisPoints: latestByOwner.get(gale.id)?.shareBasisPoints ?? 0,
+      nikkiShareBasisPoints: latestByOwner.get(nikki.id)?.shareBasisPoints ?? 0,
+      dadShareBasisPoints: latestByOwner.get(dad.id)?.shareBasisPoints ?? 0,
+    };
+    if (
+      manualShares.galeShareBasisPoints +
+        manualShares.nikkiShareBasisPoints +
+        manualShares.dadShareBasisPoints !==
+      10_000
+    )
+      throw new Error("Manual profit-sharing configuration must total exactly 100%.");
+    return {
+      gale,
+      nikki,
+      dad,
+      shares: {
+        totalInvestorCapitalCentavos:
+          currentCapital(gale.id) + currentCapital(nikki.id),
+        galeCapitalCentavos: currentCapital(gale.id),
+        nikkiCapitalCentavos: currentCapital(nikki.id),
+        ...manualShares,
+      },
+    };
+  }
   const matches = Array.from(expected.entries()).every(
     ([ownerId, shareBasisPoints]) =>
       latestByOwner.get(ownerId)?.shareBasisPoints === shareBasisPoints
@@ -4637,11 +4684,113 @@ export async function reopenBusinessDay(
 
 export async function updateOwnershipRules(
   userId: number,
-  input: { ownerId: number; sharePercent: number }[]
+  input: {
+    mode: "automatic" | "manual";
+    shares?: { ownerId: number; sharePercent: number }[];
+  }
 ) {
-  void input;
-  const snapshot = await ensureCapitalBasedProfitSnapshot(userId, new Date());
-  return { success: true, ...snapshot.shares };
+  await ensureBusinessSetup(userId);
+  const db = await getDb();
+  if (!db) throw new Error("Database is unavailable.");
+  const [settings] = await db.select().from(businessSettings).limit(1);
+  const ownerRows = await db
+    .select()
+    .from(owners)
+    .where(eq(owners.active, true));
+  const gale = ownerRows.find(owner => owner.name === "Gale");
+  const nikki = ownerRows.find(owner => owner.name === "Nikki");
+  const dad = ownerRows.find(owner => owner.name === "Nikki's Dad");
+  if (!settings || !gale || !nikki || !dad)
+    throw new Error("Gale, Nikki, and Nikki's Dad must exist before updating profit shares.");
+
+  const capitalRows = await db
+    .select()
+    .from(capitalTransactions)
+    .where(eq(capitalTransactions.status, "posted"));
+  const capitalForOwner = (ownerId: number) =>
+    capitalRows
+      .filter(entry => entry.ownerId === ownerId)
+      .reduce(
+        (total, entry) =>
+          total +
+          (entry.transactionType === "capital_contribution"
+            ? entry.amountCentavos
+            : entry.transactionType === "capital_withdrawal"
+              ? -entry.amountCentavos
+              : 0),
+        0
+      );
+  const capitalSnapshot = calculateCapitalBasedProfitShares(
+    capitalForOwner(gale.id),
+    capitalForOwner(nikki.id)
+  );
+  const boxShares = calculateBoxBasedProfitShares(
+    capitalForOwner(gale.id) / Math.max(1, settings.boxCostCentavos),
+    capitalForOwner(nikki.id) / Math.max(1, settings.boxCostCentavos)
+  );
+  const automaticShares = {
+    ...capitalSnapshot,
+    galeShareBasisPoints: boxShares.galeShareBasisPoints,
+    nikkiShareBasisPoints: boxShares.nikkiShareBasisPoints,
+    dadShareBasisPoints: boxShares.dadShareBasisPoints,
+  };
+  const shareBasisPoints =
+    input.mode === "automatic"
+      ? new Map<number, number>([
+          [gale.id, automaticShares.galeShareBasisPoints],
+          [nikki.id, automaticShares.nikkiShareBasisPoints],
+          [dad.id, 0],
+        ])
+      : new Map<number, number>(
+          (input.shares ?? []).map(share => [
+            share.ownerId,
+            Math.round(share.sharePercent * 100),
+          ])
+        );
+  if (input.mode === "manual") {
+    if (!input.shares?.length) throw new Error("Enter at least one manual owner share.");
+    const configuredOwners = new Set(input.shares.map(share => share.ownerId));
+    if (!configuredOwners.has(gale.id) || !configuredOwners.has(nikki.id))
+      throw new Error("Manual sharing must include Gale and Nikki.");
+    shareBasisPoints.set(dad.id, shareBasisPoints.get(dad.id) ?? 0);
+  }
+  const totalBasisPoints = Array.from(shareBasisPoints.values()).reduce(
+    (total, value) => total + value,
+    0
+  );
+  if (totalBasisPoints !== 10_000)
+    throw new Error("Profit shares must total exactly 100%.");
+  const effectiveFrom = new Date();
+  await db
+    .update(businessSettings)
+    .set({ profitShareMode: input.mode })
+    .where(eq(businessSettings.id, settings.id));
+  await db.insert(ownershipRules).values(
+    Array.from(shareBasisPoints.entries()).map(([ownerId, basisPoints]) => ({
+      ownerId,
+      shareBasisPoints: basisPoints,
+      effectiveFrom,
+      createdBy: userId,
+    }))
+  );
+  const result = {
+    ...automaticShares,
+    galeShareBasisPoints: shareBasisPoints.get(gale.id) ?? 0,
+    nikkiShareBasisPoints: shareBasisPoints.get(nikki.id) ?? 0,
+    dadShareBasisPoints: shareBasisPoints.get(dad.id) ?? 0,
+  };
+  await recordAudit(
+    userId,
+    "configured",
+    "profit_sharing",
+    undefined,
+    input.mode === "automatic"
+      ? "Enabled automatic profit sharing based on current capital box equivalents."
+      : "Saved a manual future profit-sharing configuration.",
+    undefined,
+    { mode: input.mode, shareBasisPoints: result }
+  );
+  return { success: true, mode: input.mode, ...result };
 }
 
 export async function updateBusinessSettings(
@@ -5450,7 +5599,7 @@ export async function getProfitLedgerData(userId: number) {
   await ensureBusinessSetup(userId);
   const db = await getDb();
   if (!db) throw new Error("Database is unavailable.");
-  const [ownerRows, entryRows, capitalRows, ruleRows] = await Promise.all([
+  const [ownerRows, entryRows, capitalRows, ruleRows, settingsRows] = await Promise.all([
     db
       .select()
       .from(owners)
@@ -5472,6 +5621,7 @@ export async function getProfitLedgerData(userId: number) {
       .select()
       .from(ownershipRules)
       .orderBy(desc(ownershipRules.effectiveFrom)),
+    db.select().from(businessSettings).limit(1),
   ]);
   const latestByOwner = new Map<number, (typeof ruleRows)[number]>();
   ruleRows.forEach(rule => {
@@ -5496,10 +5646,21 @@ export async function getProfitLedgerData(userId: number) {
               : 0),
         0
       );
-  const currentShares = calculateCapitalBasedProfitShares(
-    capitalForOwner(gale.id),
-    capitalForOwner(nikki.id)
+  const galeCapitalCentavos = capitalForOwner(gale.id);
+  const nikkiCapitalCentavos = capitalForOwner(nikki.id);
+  const automaticShares = calculateCapitalBasedProfitShares(
+    galeCapitalCentavos,
+    nikkiCapitalCentavos
   );
+  const currentShares =
+    settingsRows[0]?.profitShareMode === "manual"
+      ? {
+          ...automaticShares,
+          galeShareBasisPoints: latestByOwner.get(gale.id)?.shareBasisPoints ?? 0,
+          nikkiShareBasisPoints: latestByOwner.get(nikki.id)?.shareBasisPoints ?? 0,
+          dadShareBasisPoints: latestByOwner.get(ownerRows.find(owner => owner.name === "Nikki's Dad")?.id ?? -1)?.shareBasisPoints ?? 0,
+        }
+      : automaticShares;
   const currentShareByOwner = new Map([
     [gale.id, currentShares.galeShareBasisPoints],
     [nikki.id, currentShares.nikkiShareBasisPoints],
@@ -5561,12 +5722,16 @@ export async function getProfitLedgerData(userId: number) {
       capitalContributedCentavos: contributedCentavos,
       capitalWithdrawnCentavos: withdrawnCentavos,
       currentCapitalCentavos: contributedCentavos - withdrawnCentavos,
+      currentBoxes:
+        (contributedCentavos - withdrawnCentavos) /
+        Math.max(1, settingsRows[0]?.boxCostCentavos ?? 3_500_000),
     };
   });
   return {
     ownerSummaries,
     entries: entryRows.slice(0, 100),
     totalInvestorCapitalCentavos: currentShares.totalInvestorCapitalCentavos,
+    profitShareMode: settingsRows[0]?.profitShareMode ?? "automatic",
     dailyGrossProfitCentavos,
     capitalHistoryTimeline,
   };

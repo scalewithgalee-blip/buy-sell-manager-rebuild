@@ -729,6 +729,8 @@ export default function Home() {
     amount: "",
     notes: "",
   });
+  const [profitShareMode, setProfitShareMode] = useState<"automatic" | "manual">("automatic");
+  const [manualShareInputs, setManualShareInputs] = useState<Record<number, string>>({});
   const [separateAuditFilter, setSeparateAuditFilter] = useState({
     type: "all",
     category: "all",
@@ -1161,6 +1163,18 @@ export default function Home() {
     entries: [],
     capitalHistoryTimeline: [],
   }) as any;
+  useEffect(() => {
+    if (!profitLedgerQuery.data) return;
+    setProfitShareMode(profitLedgerQuery.data.profitShareMode ?? "automatic");
+    const next: Record<number, string> = {};
+    for (const owner of profitLedgerQuery.data.ownerSummaries ?? []) {
+      next[owner.id] = (
+        Number(owner.currentProfitShareBasisPoints ?? owner.shareBasisPoints ?? 0) /
+        100
+      ).toFixed(2);
+    }
+    setManualShareInputs(next);
+  }, [profitLedgerQuery.data]);
   const addSale = trpc.business.addSale.useMutation({
     onSuccess: (result, variables) => {
       const beforeUnits = dashboard.periods.week.unitsSold;
@@ -1431,6 +1445,18 @@ export default function Home() {
       },
       onError: error => toast.error(error.message),
     });
+  const updateOwnershipRules = trpc.business.updateOwnershipRules.useMutation({
+    onSuccess: result => {
+      toast.success(
+        result.mode === "automatic"
+          ? "Profit sharing now follows each owner's capital box equivalent."
+          : "Manual profit shares saved for future sales."
+      );
+      utils.business.profitLedger.invalidate();
+      utils.business.dashboard.invalidate();
+    },
+    onError: error => toast.error(error.message),
+  });
 
   useEffect(() => {
     if (setup?.settings)
@@ -3361,6 +3387,102 @@ export default function Home() {
           </section>
         ))}
       </div>
+      <section className={`panel mt-5 p-5 ${canEdit ? "" : "hidden"}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#6d5dfc]">
+              Profit-share settings
+            </p>
+            <h3 className="mt-1 text-xl font-semibold text-[#17182b]">
+              Choose how future profit is split
+            </h3>
+            <p className="mt-1 max-w-2xl text-sm leading-5 text-[#8d90a2]">
+              Automatic mode calculates each owner's percentage from current capital divided by the configured box cost. Manual mode lets you set future percentages; historical allocations never change.
+            </p>
+          </div>
+          <Users className="h-7 w-7 text-[#6d5dfc]" />
+        </div>
+        <form
+          className="mt-4"
+          onSubmit={event => {
+            event.preventDefault();
+            const owners = profitLedger.ownerSummaries.filter(
+              (owner: any) => owner.name === "Gale" || owner.name === "Nikki"
+            );
+            const shares = owners.map((owner: any) => ({
+              ownerId: owner.id,
+              sharePercent: Number(
+                manualShareInputs[owner.id] ??
+                  Number(owner.currentProfitShareBasisPoints ?? owner.shareBasisPoints ?? 0) / 100
+              ),
+            }));
+            if (
+              profitShareMode === "manual" &&
+              Math.abs(shares.reduce((total: number, share: { sharePercent: number }) => total + share.sharePercent, 0) - 100) > 0.001
+            ) {
+              toast.error("Manual owner shares must total exactly 100%.");
+              return;
+            }
+            updateOwnershipRules.mutate({ mode: profitShareMode, shares });
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setProfitShareMode("automatic")}
+              className={`rounded-xl border p-4 text-left transition ${profitShareMode === "automatic" ? "border-[#6d5dfc] bg-[#f0efff]" : "border-[#e8e9f1] bg-white"}`}
+            >
+              <p className="font-semibold text-[#17182b]">Automatic by boxes</p>
+              <p className="mt-1 text-xs leading-5 text-[#8d90a2]">
+                {profitLedger.ownerSummaries
+                  .filter((owner: any) => owner.name === "Gale" || owner.name === "Nikki")
+                  .map((owner: any) => `${owner.name}: ${Number(owner.currentBoxes ?? 0).toFixed(2)} boxes`)
+                  .join(" · ")}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfitShareMode("manual")}
+              className={`rounded-xl border p-4 text-left transition ${profitShareMode === "manual" ? "border-[#6d5dfc] bg-[#f0efff]" : "border-[#e8e9f1] bg-white"}`}
+            >
+              <p className="font-semibold text-[#17182b]">Manual percentages</p>
+              <p className="mt-1 text-xs leading-5 text-[#8d90a2]">Enter the future profit share for each visible owner.</p>
+            </button>
+          </div>
+          {profitShareMode === "manual" && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {profitLedger.ownerSummaries
+                .filter((owner: any) => owner.name === "Gale" || owner.name === "Nikki")
+                .map((owner: any) => (
+                  <label key={owner.id} className="text-sm font-semibold text-[#2d3040]">
+                    {owner.name} share (%)
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={manualShareInputs[owner.id] ?? "0.00"}
+                      onChange={event =>
+                        setManualShareInputs(current => ({
+                          ...current,
+                          [owner.id]: event.target.value,
+                        }))
+                      }
+                      className="field mt-1"
+                    />
+                  </label>
+                ))}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={updateOwnershipRules.isPending}
+            className="btn-primary mt-4"
+          >
+            {updateOwnershipRules.isPending ? "Saving share settings…" : "Save future profit-share settings"}
+          </button>
+        </form>
+      </section>
       <div className="mt-5 grid gap-5 xl:grid-cols-[.9fr_1.1fr]">
         <form
           onSubmit={e => {

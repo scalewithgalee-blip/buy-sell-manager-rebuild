@@ -1,0 +1,1 @@
+ALTER TABLE `businessSettings` ADD `profitShareMode` enum('automatic','manual') DEFAULT 'automatic' NOT NULL;

@@ -61,6 +61,9 @@ export const businessSettings = mysqlTable("businessSettings", {
   monthlyProfitTargetCentavos: int("monthlyProfitTargetCentavos")
     .default(5_000_000)
     .notNull(),
+  profitShareMode: mysqlEnum("profitShareMode", ["automatic", "manual"])
+    .default("automatic")
+    .notNull(),
   scheduleCronTaskUid: varchar("scheduleCronTaskUid", { length: 65 }),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });

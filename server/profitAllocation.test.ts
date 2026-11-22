@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateBoxBasedProfitShares,
   buildCapitalHistoryTimeline,
   calculateCapitalBasedProfitShares,
   calculateNextBoxFundBalance,
@@ -7,6 +8,29 @@ import {
 } from "./db";
 
 describe("capital-based daily profit allocation", () => {
+  it.each([
+    [3, 3, 5_000, 5_000],
+    [4, 2, 6_667, 3_333],
+    [7, 2, 7_778, 2_222],
+  ])(
+    "calculates automatic shares from %s/%s owner boxes",
+    (galeBoxes, nikkiBoxes, expectedGale, expectedNikki) => {
+      const result = calculateBoxBasedProfitShares(galeBoxes, nikkiBoxes);
+      expect(result.galeShareBasisPoints).toBe(expectedGale);
+      expect(result.nikkiShareBasisPoints).toBe(expectedNikki);
+      expect(result.galeShareBasisPoints + result.nikkiShareBasisPoints).toBe(
+        10_000
+      );
+      expect(result.dadShareBasisPoints).toBe(0);
+    }
+  );
+
+  it("rejects automatic box sharing when both owners have no boxes", () => {
+    expect(() => calculateBoxBasedProfitShares(0, 0)).toThrow(
+      /positive box ownership/
+    );
+  });
+
   it.each([
     [70_000, 70_000, 5_000, 5_000],
     [140_000, 70_000, 6_667, 3_333],

@@ -343,14 +343,18 @@ export const appRouter = router({
       ),
     updateOwnershipRules: publicAccessProcedure
       .input(
-        z
-          .array(
-            z.object({
-              ownerId: z.number().int().positive(),
-              sharePercent: z.number().min(0).max(100),
-            })
-          )
-          .min(1)
+        z.object({
+          mode: z.enum(["automatic", "manual"]),
+          shares: z
+            .array(
+              z.object({
+                ownerId: z.number().int().positive(),
+                sharePercent: z.number().min(0).max(100),
+              })
+            )
+            .min(1)
+            .optional(),
+        })
       )
       .mutation(({ ctx, input }) =>
         updateOwnershipRules(ctx.user?.id ?? 0, input)
