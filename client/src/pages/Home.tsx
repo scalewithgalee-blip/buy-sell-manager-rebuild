@@ -2642,7 +2642,7 @@ export default function Home() {
             </div>
             <div>
               <div className="flex items-center justify-between gap-2">
-                <Label info="Actual cash received for the sale. Auto mode fills units sold × ₱730; manual mode lets you record a shortage or other variance.">
+                <Label info={`Actual cash received for the sale. Auto mode fills units sold × ₱${computedSale.unitPrice.toLocaleString("en-PH")} for the selected variant; manual mode lets you record a shortage or other variance.`}>
                   Cash collected (₱)
                 </Label>
                 <span className="text-[10px] font-bold uppercase tracking-[.12em] text-[#6d5dfc]">
@@ -2814,10 +2814,7 @@ export default function Home() {
           <div className="grid gap-4 p-5 md:grid-cols-4">
             <LedgerStat
               label="Units sold"
-              value={String(
-                lastSaleResult.expectedRevenueCentavos /
-                  (dashboard.settings.defaultSellingPriceCentavos || 1)
-              )}
+              value={String(lastSaleResult.unitsSold ?? 0)}
             />
             <LedgerStat
               label="Revenue"
@@ -2927,7 +2924,11 @@ export default function Home() {
         <MetricCard
           label="Inventory value"
           value={peso(dashboard.inventoryValueCentavos)}
-          hint={`${peso(dashboard.settings.defaultCostPerUnitCentavos)} acquisition cost per unit`}
+          hint={
+            dashboard.variantInventory?.length
+              ? "Named-variant acquisition cost at recorded prices"
+              : `${peso(dashboard.settings.defaultCostPerUnitCentavos)} acquisition cost per unit`
+          }
           tone="amber"
           icon={Banknote}
         />
@@ -4749,11 +4750,44 @@ export default function Home() {
   const settingsView = (
     <>
       <SectionHeading
-        eyebrow="Future defaults"
+        eyebrow="Business configuration"
         title="Product & business settings"
-        info="Changing a default does not rewrite history. Existing sales keep their original price and cost; new transactions use the saved defaults."
-        copy="New pricing and costs are used only for future transactions. Historical records retain their saved values."
+        info="Named variants are now the source of truth for new shared sales and purchases. Historical records retain their saved values."
+        copy="Choose the product variant on each new sale or inventory purchase. The legacy defaults below are retained only for the historical aggregate product and fallback compatibility."
       />
+      {selectableProducts.length > 0 && (
+        <section className="panel mb-5 max-w-5xl p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#6d5dfc]">
+                Active named variants
+              </p>
+              <h3 className="mt-1 text-lg font-semibold text-[#17182b]">
+                New transactions use these prices
+              </h3>
+              <p className="mt-1 text-sm leading-5 text-[#8d90a2]">
+                These are separate products. Their stock, purchase cost, selling price, and profit are tracked independently.
+              </p>
+            </div>
+            <span className="rounded-lg bg-[#e8fbf4] px-3 py-2 text-xs font-semibold text-[#187653]">
+              {selectableProducts.length} active variants
+            </span>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {selectableProducts.map((product: any) => (
+              <div key={product.id} className="rounded-xl border border-[#eeeef4] bg-[#fbfbfe] p-4">
+                <p className="font-semibold text-[#17182b]">{product.name}</p>
+                <p className="mt-1 text-xs text-[#8d90a2]">
+                  Bought ₱{(product.costPerUnitCentavos * product.unitsPerBox) / 100}/box
+                </p>
+                <p className="mt-1 text-xs text-[#8d90a2]">
+                  Cost ₱{product.costPerUnitCentavos / 100}/unit · Sell ₱{product.sellingPriceCentavos / 100}/unit
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="grid max-w-5xl gap-5 xl:grid-cols-2">
         <form
           onSubmit={e => {
@@ -4773,7 +4807,7 @@ export default function Home() {
           className="panel p-5"
         >
           <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#8d90a2]">
-            Product defaults
+            Legacy fallback defaults
           </p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>

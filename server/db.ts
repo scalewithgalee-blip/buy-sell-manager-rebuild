@@ -894,6 +894,11 @@ export function calculateWeeklyCapitalPositionHistoryFromSummaries(input: {
   weeks: number;
   unitsPerBox: number;
   costPerUnitCentavos: number;
+  inventory?: Array<{
+    transactionDate: Date;
+    unitsDelta: number;
+    costPerUnitCentavos: number;
+  }>;
   summaries: Array<
     Pick<
       typeof dailyReportSummaries.$inferSelect,
@@ -921,10 +926,20 @@ export function calculateWeeklyCapitalPositionHistoryFromSummaries(input: {
           row.capitalContributionsCentavos - row.capitalWithdrawalsCentavos
       )
     );
-    const inventoryValueCentavos = calculateInventoryValue(
-      inventoryUnits,
-      input.costPerUnitCentavos
-    );
+    const inventoryValueCentavos = input.inventory
+      ? Math.max(
+          0,
+          sum(
+            input.inventory
+              .filter(row => row.transactionDate < asOf)
+              .map(
+                row =>
+                  row.unitsDelta *
+                  (row.costPerUnitCentavos || input.costPerUnitCentavos)
+              )
+          )
+        )
+      : calculateInventoryValue(inventoryUnits, input.costPerUnitCentavos);
     const nextBoxFundCentavos = calculateCapitalBalancedNextBoxFund({
       ownerCapitalCentavos,
       inventoryValueCentavos,
@@ -1623,15 +1638,21 @@ export function calculateCapitalBalancedInventoryTrace(input: {
         transactionType: item.transactionType,
         description: item.description ?? item.transactionType,
         unitsDelta: item.unitsDelta,
-        fundImpactCentavos: -item.unitsDelta * input.costPerUnitCentavos,
+        fundImpactCentavos:
+          -item.unitsDelta *
+          (item.costPerUnitCentavos || input.costPerUnitCentavos),
+        costPerUnitCentavos:
+          item.costPerUnitCentavos || input.costPerUnitCentavos,
         reason: "Capital-balanced fund movement from inventory value",
         eventTime: eventTime(item.createdAt, item.transactionDate),
       }));
   let runningUnits = 0;
+  let runningInventoryValueCentavos = 0;
   return events.map(event => {
     runningUnits += event.unitsDelta;
-    const inventoryValueCentavos =
-      Math.max(0, runningUnits) * input.costPerUnitCentavos;
+    runningInventoryValueCentavos +=
+      event.unitsDelta * event.costPerUnitCentavos;
+    const inventoryValueCentavos = Math.max(0, runningInventoryValueCentavos);
     return {
       ...event,
       runningInventoryUnits: runningUnits,
@@ -3438,6 +3459,7 @@ export async function getDashboardData(userId: number) {
     weeks: 8,
     unitsPerBox: settings.unitsPerBox,
     costPerUnitCentavos: settings.defaultCostPerUnitCentavos,
+    inventory: currentInventoryRows,
     summaries: summaryRows,
   });
   const totalProfitEarnedCentavos = sum(
@@ -4044,7 +4066,15 @@ export async function addSaleRecord(
     }
   );
   await refreshDailyReportSummary(userId, saleDate);
-  return { saleId, saleCode, ...metrics, profitDistribution };
+  return {
+    saleId,
+    saleCode,
+    productId: product.id,
+    productName: product.name,
+    unitsSold: input.unitsSold,
+    ...metrics,
+    profitDistribution,
+  };
 }
 
 export async function recordCustomerPayment(
