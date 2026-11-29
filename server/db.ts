@@ -3850,6 +3850,7 @@ export async function addSaleRecord(
   input: {
     date: string;
     operatorId: number;
+    productId?: number;
     unitsSold: number;
     cashCollectedPesos: number;
     autoCalculateCash?: boolean;
@@ -3866,7 +3867,11 @@ export async function addSaleRecord(
   const [product] = await db
     .select()
     .from(products)
-    .where(eq(products.active, true))
+    .where(
+      input.productId
+        ? and(eq(products.id, input.productId), eq(products.active, true))
+        : eq(products.active, true)
+    )
     .orderBy(asc(products.id))
     .limit(1);
   const [settings] = await db.select().from(businessSettings).limit(1);
@@ -4204,6 +4209,7 @@ export async function addInventoryPurchase(
   userId: number,
   input: {
     date: string;
+    productId?: number;
     boxes: number;
     unitsPerBox: number;
     costPerBoxPesos: number;
@@ -4218,7 +4224,11 @@ export async function addInventoryPurchase(
   const [product] = await db
     .select()
     .from(products)
-    .where(eq(products.active, true))
+    .where(
+      input.productId
+        ? and(eq(products.id, input.productId), eq(products.active, true))
+        : eq(products.active, true)
+    )
     .orderBy(asc(products.id))
     .limit(1);
   if (!product)

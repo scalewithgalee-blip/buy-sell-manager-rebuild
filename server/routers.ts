@@ -212,6 +212,7 @@ export const appRouter = router({
         z.object({
           date: day,
           operatorId: z.number().int().positive(),
+          productId: z.number().int().positive().optional(),
           unitsSold: z.number().int().positive().max(10_000),
           cashCollectedPesos: z.number().positive().max(10_000_000),
           autoCalculateCash: z.boolean().optional(),
@@ -276,6 +277,7 @@ export const appRouter = router({
       .input(
         z.object({
           date: day,
+          productId: z.number().int().positive().optional(),
           boxes: z.number().int().positive().max(1_000),
           unitsPerBox: z.number().int().positive().max(10_000),
           costPerBoxPesos: z.number().positive().max(10_000_000),

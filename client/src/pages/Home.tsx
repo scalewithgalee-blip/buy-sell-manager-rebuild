@@ -654,6 +654,7 @@ export default function Home() {
   const [separateCustomEndDate, setSeparateCustomEndDate] = useState(today());
   const [sale, setSale] = useState({
     date: today(),
+    productId: "",
     unitsSold: "",
     cashCollected: "",
     notes: "",
@@ -669,6 +670,7 @@ export default function Home() {
   });
   const [inventoryPurchase, setInventoryPurchase] = useState({
     date: today(),
+    productId: "",
     boxes: "",
     costPerBox: "",
     fundingSource: "retained_cash" as "retained_cash" | "new_capital" | "other",
@@ -936,6 +938,35 @@ export default function Home() {
     ? dashboard.weeklyCapitalPositionHistory
     : [];
   const setup = setupQuery.data;
+  const variantProducts = useMemo(
+    () =>
+      (setup?.products ?? []).filter(
+        (product: any) => product.active && product.name !== "Cigarettes"
+      ),
+    [setup?.products]
+  );
+  const selectableProducts = variantProducts.length
+    ? variantProducts
+    : (setup?.products ?? []).filter((product: any) => product.active);
+  const selectedSaleProduct = selectableProducts.find(
+    (product: any) => product.id === Number(sale.productId)
+  );
+  const selectedPurchaseProduct = selectableProducts.find(
+    (product: any) => product.id === Number(inventoryPurchase.productId)
+  );
+  useEffect(() => {
+    const first = selectableProducts[0];
+    if (!first) return;
+    if (!sale.productId)
+      setSale(current => ({ ...current, productId: String(first.id) }));
+    if (!inventoryPurchase.productId) {
+      setInventoryPurchase(current => ({
+        ...current,
+        productId: String(first.id),
+        costPerBox: String((first.costPerUnitCentavos * first.unitsPerBox) / 100),
+      }));
+    }
+  }, [inventoryPurchase.productId, sale.productId, selectableProducts]);
   const separateInventory = (separateInventoryQuery.data ?? {
     rows: [],
     unitsPerBox: dashboard.settings.unitsPerBox,
@@ -1216,6 +1247,7 @@ export default function Home() {
         );
       setSale({
         date: today(),
+        productId: sale.productId,
         unitsSold: "",
         cashCollected: "",
         notes: "",
@@ -1282,6 +1314,7 @@ export default function Home() {
       );
       setInventoryPurchase({
         date: today(),
+        productId: inventoryPurchase.productId,
         boxes: "",
         costPerBox: "",
         fundingSource: "retained_cash",
@@ -1505,8 +1538,12 @@ export default function Home() {
   const computedSale = useMemo(() => {
     const units = Number(sale.unitsSold) || 0;
     const cashPesos = Number(sale.cashCollected) || 0;
-    const costPerUnitCentavos = dashboard.settings.defaultCostPerUnitCentavos;
-    const unitPriceCentavos = dashboard.settings.defaultSellingPriceCentavos;
+    const costPerUnitCentavos =
+      selectedSaleProduct?.costPerUnitCentavos ??
+      dashboard.settings.defaultCostPerUnitCentavos;
+    const unitPriceCentavos =
+      selectedSaleProduct?.sellingPriceCentavos ??
+      dashboard.settings.defaultSellingPriceCentavos;
     const profitPerUnitCentavos = Math.max(
       0,
       unitPriceCentavos - costPerUnitCentavos
@@ -1558,6 +1595,8 @@ export default function Home() {
     sale.cashCollected,
     dashboard.settings.defaultCostPerUnitCentavos,
     dashboard.settings.defaultSellingPriceCentavos,
+    selectedSaleProduct?.costPerUnitCentavos,
+    selectedSaleProduct?.sellingPriceCentavos,
     profitLedger.ownerSummaries,
   ]);
   useEffect(() => {
@@ -1696,6 +1735,7 @@ export default function Home() {
     addSale.mutate({
       date: sale.date,
       operatorId: setup.operators[0].id,
+      productId: sale.productId ? Number(sale.productId) : undefined,
       unitsSold: Number(sale.unitsSold),
       cashCollectedPesos: Number(sale.cashCollected || 0),
       autoCalculateCash,
@@ -2544,9 +2584,7 @@ export default function Home() {
         >
           <div className="mb-5 rounded-lg border border-[#e2defe] bg-[#f3f1ff] px-3 py-2.5 text-sm text-[#5b4de1]">
             <Zap className="mr-2 inline h-4 w-4" />
-            Cash-only sale. Each unit is ₱700 cost + ₱30 profit = ₱730 cash
-            collected. Future gross profit is split between Gale and Nikki based
-            on their current capital contribution.
+            Cash-only sale. {selectedSaleProduct?.name ?? "The selected variant"} uses ₱{((selectedSaleProduct?.costPerUnitCentavos ?? dashboard.settings.defaultCostPerUnitCentavos) / 100).toLocaleString("en-PH")} cost + ₱{(((selectedSaleProduct?.sellingPriceCentavos ?? dashboard.settings.defaultSellingPriceCentavos) - (selectedSaleProduct?.costPerUnitCentavos ?? dashboard.settings.defaultCostPerUnitCentavos)) / 100).toLocaleString("en-PH")} profit = ₱{((selectedSaleProduct?.sellingPriceCentavos ?? dashboard.settings.defaultSellingPriceCentavos) / 100).toLocaleString("en-PH")} cash collected. Future gross profit is split between Gale and Nikki based on their current capital contribution.
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -2567,6 +2605,25 @@ export default function Home() {
               <div className="mt-1 flex h-11 items-center rounded-md bg-[#f7f7fb] px-3 text-sm font-medium text-[#64687b]">
                 {setup?.operators?.[0]?.name ?? "Business operator"}
               </div>
+            </div>
+            <div className="sm:col-span-2">
+              <Label info="Choose the named product variant sold. Its recorded cost and selling price are used for inventory and profit.">
+                Product variant
+              </Label>
+              <select
+                required
+                value={sale.productId}
+                onChange={e =>
+                  setSale({ ...sale, productId: e.target.value })
+                }
+                className="field mt-1"
+              >
+                {selectableProducts.map((product: any) => (
+                  <option key={product.id} value={product.id}>
+                    {product.name} — ₱{product.costPerUnitCentavos / 100}/unit cost · ₱{product.sellingPriceCentavos / 100}/unit sell
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <Label info="Enter the number of individual units sold. Revenue, cost, and profit are calculated from this quantity.">
@@ -2621,7 +2678,7 @@ export default function Home() {
             </label>
             <p className="mt-1 pl-7 text-xs leading-5 text-[#8d90a2]">
               {autoCalculateCash
-                ? "Expected cash is filled as units sold × (₱700 cost + ₱30 profit) = ₱730 per unit. Turn this off for shortages, discounts, or other variances."
+                ? `Expected cash is filled as units sold × ₱${computedSale.unitPrice.toLocaleString("en-PH")} per unit for the selected variant. Turn this off for shortages, discounts, or other variances.`
                 : "Manual cash mode is on. Enter what was actually collected; earnings still calculate from the units sold."}
             </p>
             <div className="mt-3 grid grid-cols-2 gap-3">
@@ -2978,8 +3035,12 @@ export default function Home() {
               return toast.error("Enter at least one whole box.");
             addInventoryPurchase.mutate({
               date: inventoryPurchase.date,
+              productId: inventoryPurchase.productId
+                ? Number(inventoryPurchase.productId)
+                : undefined,
               boxes,
-              unitsPerBox: dashboard.settings.unitsPerBox,
+              unitsPerBox:
+                selectedPurchaseProduct?.unitsPerBox ?? dashboard.settings.unitsPerBox,
               costPerBoxPesos: costPerBox,
               fundingSource: inventoryPurchase.fundingSource,
               ownerId:
@@ -3022,6 +3083,34 @@ export default function Home() {
                 className="field mt-1"
               />
             </div>
+            <div className="sm:col-span-2">
+              <Label info="Choose the named product variant being purchased. The purchase is added only to that variant’s inventory balance.">
+                Product variant
+              </Label>
+              <select
+                required
+                value={inventoryPurchase.productId}
+                onChange={e => {
+                  const product = selectableProducts.find(
+                    (item: any) => item.id === Number(e.target.value)
+                  );
+                  setInventoryPurchase({
+                    ...inventoryPurchase,
+                    productId: e.target.value,
+                    costPerBox: product
+                      ? String((product.costPerUnitCentavos * product.unitsPerBox) / 100)
+                      : inventoryPurchase.costPerBox,
+                  });
+                }}
+                className="field mt-1"
+              >
+                {selectableProducts.map((product: any) => (
+                  <option key={product.id} value={product.id}>
+                    {product.name} — bought ₱{(product.costPerUnitCentavos * product.unitsPerBox) / 100}/box · ₱{product.costPerUnitCentavos / 100}/unit cost
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <Label info="Enter whole boxes only. Units added equals boxes purchased × units per box.">
                 Boxes purchased
@@ -3053,7 +3142,13 @@ export default function Home() {
                 type="number"
                 value={
                   inventoryPurchase.costPerBox ||
-                  String(dashboard.settings.boxCostCentavos / 100)
+                  String(
+                    selectedPurchaseProduct
+                      ? (selectedPurchaseProduct.costPerUnitCentavos *
+                          selectedPurchaseProduct.unitsPerBox) /
+                          100
+                      : dashboard.settings.boxCostCentavos / 100
+                  )
                 }
                 onChange={e =>
                   setInventoryPurchase({
@@ -3069,7 +3164,9 @@ export default function Home() {
                 Units per box
               </Label>
               <div className="mt-1 flex h-11 items-center rounded-md bg-[#f7f7fb] px-3 text-sm font-semibold text-[#64687b]">
-                {number(dashboard.settings.unitsPerBox)} units
+                {number(
+                  selectedPurchaseProduct?.unitsPerBox ?? dashboard.settings.unitsPerBox
+                )} units
               </div>
             </div>
           </div>
@@ -3081,7 +3178,7 @@ export default function Home() {
               <p className="mt-1 text-lg font-semibold text-[#5b4de1]">
                 {number(
                   (Number(inventoryPurchase.boxes) || 0) *
-                    dashboard.settings.unitsPerBox
+                    (selectedPurchaseProduct?.unitsPerBox ?? dashboard.settings.unitsPerBox)
                 )}
               </p>
             </div>
