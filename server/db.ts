@@ -1290,6 +1290,55 @@ export function calculateInventoryValue(
 }
 
 /**
+ * Summarizes current stock by product while leaving the legacy aggregate
+ * ledger and its historical product rows untouched. Inventory value is based
+ * on the cost snapshots stored on each inventory transaction, so a future
+ * price edit cannot rewrite the value of an existing stock movement.
+ */
+export function calculateVariantInventorySummary(input: {
+  products: Array<{
+    id: number;
+    name: string;
+    costPerUnitCentavos: number;
+    sellingPriceCentavos: number;
+    unitsPerBox: number;
+    active: boolean;
+  }>;
+  inventory: Array<{
+    productId: number;
+    transactionDate: Date;
+    unitsDelta: number;
+    costPerUnitCentavos: number;
+  }>;
+  asOf: Date;
+  excludeProductId?: number;
+}) {
+  const end = nextDay(dayStart(input.asOf));
+  return input.products
+    .filter(product => product.active && product.id !== input.excludeProductId)
+    .map(product => {
+      const rows = input.inventory.filter(
+        row => row.productId === product.id && row.transactionDate < end
+      );
+      const units = sum(rows.map(row => row.unitsDelta));
+      const inventoryValueCentavos = Math.max(
+        0,
+        sum(rows.map(row => row.unitsDelta * row.costPerUnitCentavos))
+      );
+      return {
+        productId: product.id,
+        name: product.name,
+        units,
+        unitsPerBox: product.unitsPerBox,
+        boxes: product.unitsPerBox > 0 ? units / product.unitsPerBox : 0,
+        costPerUnitCentavos: product.costPerUnitCentavos,
+        sellingPriceCentavos: product.sellingPriceCentavos,
+        inventoryValueCentavos,
+      };
+    });
+}
+
+/**
  * Uses the latest manual cash reconciliation to display the current physical
  * position without rewriting the configured cost basis or historical COGS.
  */
@@ -3165,6 +3214,12 @@ export async function getDashboardData(userId: number) {
   const currentInventoryRows = inventoryRows.filter(
     row => row.transactionDate < nextDay(dayStart(now))
   );
+  const variantInventory = calculateVariantInventorySummary({
+    products: productRows,
+    inventory: currentInventoryRows,
+    asOf: now,
+    excludeProductId: product.id,
+  });
   const inventoryUnits = sum(currentInventoryRows.map(row => row.unitsDelta));
   const inventoryValueCentavos = calculateInventoryValue(
     inventoryUnits,
@@ -3423,6 +3478,7 @@ export async function getDashboardData(userId: number) {
   return {
     settings,
     product,
+    variantInventory,
     inventoryUnits,
     inventoryBoxes: inventoryUnits / settings.unitsPerBox,
     inventoryValueCentavos: currentPositionInventoryValueCentavos,

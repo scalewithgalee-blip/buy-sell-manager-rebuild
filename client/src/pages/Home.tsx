@@ -1918,6 +1918,73 @@ export default function Home() {
           icon={Gauge}
         />
       </div>
+      {dashboard.variantInventory?.length > 0 && (
+        <section className="panel mt-4 overflow-hidden border border-[#e2defe] bg-white">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#eeeef4] px-5 py-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#6d5dfc]">
+                Variant inventory
+              </p>
+              <h3 className="mt-1 text-lg font-semibold text-[#17182b]">
+                Current stock by product
+              </h3>
+              <p className="mt-1 text-sm leading-5 text-[#8d90a2]">
+                Each row uses the purchase cost snapshot recorded for that product. Legacy historical transactions remain separate.
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#f0efff] px-3 py-2 text-right">
+              <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#8d90a2]">
+                Variant total
+              </p>
+              <p className="mt-1 text-base font-semibold text-[#5b4de1]">
+                {number(
+                  dashboard.variantInventory.reduce(
+                    (total: number, item: any) => total + item.units,
+                    0
+                  )
+                )} units
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#8d90a2]">
+                {peso(
+                  dashboard.variantInventory.reduce(
+                    (total: number, item: any) =>
+                      total + item.inventoryValueCentavos,
+                    0
+                  )
+                )} at recorded cost
+              </p>
+            </div>
+          </div>
+          <div className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
+            {dashboard.variantInventory.map((item: any) => (
+              <div
+                key={item.productId}
+                className="rounded-xl border border-[#eeeef4] bg-[#fbfbfe] p-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-[#17182b]">{item.name}</p>
+                    <p className="mt-1 text-xs text-[#8d90a2]">
+                      {peso(item.costPerUnitCentavos)} cost · {peso(item.sellingPriceCentavos)} sell
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#e8fbf4] px-2 py-1 text-xs font-semibold text-[#187653]">
+                    {number(item.units)} units
+                  </span>
+                </div>
+                <div className="mt-3 flex items-end justify-between gap-3 text-sm">
+                  <span className="text-[#8d90a2]">
+                    {number(item.boxes, 2)} box equivalent
+                  </span>
+                  <span className="font-semibold text-[#17182b]">
+                    {peso(item.inventoryValueCentavos)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {monthlyProfitGoalReached && (
         <section
           aria-live="polite"
