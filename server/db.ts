@@ -1331,6 +1331,8 @@ export function calculateVariantInventorySummary(input: {
         units,
         unitsPerBox: product.unitsPerBox,
         boxes: product.unitsPerBox > 0 ? units / product.unitsPerBox : 0,
+        purchasePricePerBoxCentavos:
+          product.costPerUnitCentavos * product.unitsPerBox,
         costPerUnitCentavos: product.costPerUnitCentavos,
         sellingPriceCentavos: product.sellingPriceCentavos,
         inventoryValueCentavos,
