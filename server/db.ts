@@ -3225,6 +3225,10 @@ export async function getDashboardData(userId: number) {
     inventoryUnits,
     settings.defaultCostPerUnitCentavos
   );
+  const variantInventoryValueCentavos = sum(
+    variantInventory.map(item => item.inventoryValueCentavos)
+  );
+  const hasNamedVariantStock = variantInventory.some(item => item.units > 0);
   const retainedCash = calculateRetainedCashBalance({
     sales: salesRows,
     expenses: expenseRows,
@@ -3394,9 +3398,12 @@ export async function getDashboardData(userId: number) {
   const totalOwnerCapitalCentavos = sum(
     ownerSummaries.map(owner => owner.currentCapitalCentavos)
   );
-  const currentPositionUsesCashReconciliation = Boolean(cashReconciliation);
+  const currentPositionUsesCashReconciliation =
+    Boolean(cashReconciliation) && !hasNamedVariantStock;
   const currentPositionInventoryValueCentavos =
-    currentPositionUsesCashReconciliation
+    hasNamedVariantStock
+      ? variantInventoryValueCentavos
+      : currentPositionUsesCashReconciliation
       ? calculateCurrentPositionInventoryValue({
           ownerCapitalCentavos: totalOwnerCapitalCentavos,
           actualCashCentavos: nextBoxFund.availableCentavos,
@@ -3482,6 +3489,7 @@ export async function getDashboardData(userId: number) {
     inventoryUnits,
     inventoryBoxes: inventoryUnits / settings.unitsPerBox,
     inventoryValueCentavos: currentPositionInventoryValueCentavos,
+    variantInventoryValueCentavos,
     inventoryValueUsesCurrentPosition: currentPositionUsesCashReconciliation,
     retainedCash,
     operatingCash: retainedCash,

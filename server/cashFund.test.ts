@@ -45,6 +45,17 @@ describe("cash-based Next Box Fund", () => {
     expect(result + 257 * 70_000).toBe(21_000_000);
   });
 
+  it("uses the named-variant cost basis for the current 280,000 capital position", () => {
+    const inventoryValueCentavos = 19_429_000;
+    const nextBoxFundCentavos = calculateCapitalBalancedNextBoxFund({
+      ownerCapitalCentavos: 28_000_000,
+      inventoryValueCentavos,
+    });
+
+    expect(nextBoxFundCentavos).toBe(8_571_000);
+    expect(nextBoxFundCentavos + inventoryValueCentavos).toBe(28_000_000);
+  });
+
   it("reconstructs weekly capital position and reconciliation delta", () => {
     const history = calculateWeeklyCapitalPositionHistory({
       now: new Date("2026-10-16T12:00:00.000Z"),
