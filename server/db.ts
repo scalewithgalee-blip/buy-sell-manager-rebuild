@@ -3581,7 +3581,12 @@ export async function getDashboardData(userId: number) {
     salesByWeek,
     salesByMonth,
     insights,
-    recentSales: salesRows.slice(0, 12),
+    recentSales: salesRows.slice(0, 12).map(row => ({
+      ...row,
+      productName:
+        productRows.find(productRow => productRow.id === row.productId)?.name ??
+        "Unknown variant",
+    })),
     recentInventory: currentInventoryRows.slice(0, 12),
     receivables,
     capitalTransactions: capitalRows.slice(0, 12),
@@ -5152,8 +5157,15 @@ export async function getSalesHistory(
       .offset((page - 1) * pageSize),
     db.select({ total: count() }).from(sales).where(where),
   ]);
+  const productRows = await db
+    .select({ id: products.id, name: products.name })
+    .from(products);
+  const productNames = new Map(productRows.map(product => [product.id, product.name]));
   return {
-    rows,
+    rows: rows.map(row => ({
+      ...row,
+      productName: productNames.get(row.productId) ?? "Unknown variant",
+    })),
     page,
     pageSize,
     total: Number(totals[0]?.total ?? 0),

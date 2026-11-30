@@ -6470,10 +6470,11 @@ function Empty({ text }: { text: string }) {
 function SalesTable({ items }: { items: any[] }) {
   return items.length ? (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[620px] text-left text-sm">
+      <table className="w-full min-w-[760px] text-left text-sm">
         <thead className="bg-[#f7f7fb] text-[10px] font-bold uppercase tracking-[.12em] text-[#8d90a2]">
           <tr>
             <th className="px-5 py-3">Date</th>
+            <th className="px-5 py-3">Product variant</th>
             <th className="px-5 py-3">Units</th>
             <th className="px-5 py-3">Revenue</th>
             <th className="px-5 py-3">Gross profit</th>
@@ -6485,6 +6486,9 @@ function SalesTable({ items }: { items: any[] }) {
             <tr key={item.id}>
               <td className="px-5 py-3 font-medium text-[#64687b]">
                 {prettyDate(item.saleDate)}
+              </td>
+              <td className="px-5 py-3 font-semibold text-[#2d3040]">
+                {item.productName ?? "Legacy product"}
               </td>
               <td className="px-5 py-3">{item.unitsSold}</td>
               <td className="px-5 py-3">
