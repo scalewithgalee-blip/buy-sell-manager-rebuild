@@ -780,6 +780,14 @@ export default function Home() {
     amount: "",
     notes: "",
   });
+  const [preparedProfitSettlements, setPreparedProfitSettlements] = useState<
+    Array<{
+      ownerId: number;
+      ownerName: string;
+      amountCentavos: number;
+      notes: string;
+    }>
+  >([]);
   const [lastSaleResult, setLastSaleResult] = useState<any>(null);
   const [historyPage, setHistoryPage] = useState(1);
   const [historySearch, setHistorySearch] = useState("");
@@ -1563,6 +1571,9 @@ export default function Home() {
           amount: "",
           notes: "",
         });
+        setPreparedProfitSettlements(current =>
+          current.filter(item => item.ownerId !== result.ownerId)
+        );
         utils.business.profitLedger.invalidate();
         utils.business.dashboard.invalidate();
       },
@@ -4007,6 +4018,35 @@ export default function Home() {
               <p className="mt-1 text-sm leading-5 text-[#64687b]">
                 Fill an owner’s unpaid profit from the prior completed Monday–Sunday week. This excludes the current week’s sales.
               </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() =>
+                    setPreparedProfitSettlements(
+                      (profitLedger.previousWeekSettlement?.owners ?? [])
+                        .filter((owner: any) => owner.availableToDistributeCentavos > 0)
+                        .map((owner: any) => ({
+                          ownerId: owner.ownerId,
+                          ownerName: owner.ownerName,
+                          amountCentavos: owner.availableToDistributeCentavos,
+                          notes: `Last week profit distribution (${profitLedger.previousWeekSettlement.startDate} to ${profitLedger.previousWeekSettlement.endDate})`,
+                        }))
+                    )
+                  }
+                >
+                  Fill both owners
+                </button>
+                {preparedProfitSettlements.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setPreparedProfitSettlements([])}
+                  >
+                    Clear prepared payouts
+                  </button>
+                )}
+              </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {(profitLedger.previousWeekSettlement?.owners ?? [])
                   .filter((owner: any) => owner.availableToDistributeCentavos > 0)
@@ -4035,6 +4075,44 @@ export default function Home() {
                 <p className="mt-3 text-xs text-[#8d90a2]">
                   No unpaid profit is available for either owner from the prior completed week.
                 </p>
+              )}
+              {preparedProfitSettlements.length > 0 && (
+                <div className="mt-4 rounded-lg border border-[#d9d0ff] bg-white p-3">
+                  <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#6d5dfc]">
+                    Prepared payouts to review
+                  </p>
+                  <div className="mt-2 space-y-2">
+                    {preparedProfitSettlements.map(item => (
+                      <div
+                        key={item.ownerId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#f7f7fb] px-3 py-2"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold text-[#2d3040]">
+                            {item.ownerName} · {peso(item.amountCentavos)}
+                          </p>
+                          <p className="text-xs text-[#8d90a2]">
+                            Ready to load into the payout form; not recorded yet.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary px-3 py-1.5 text-xs"
+                          onClick={() =>
+                            setProfitSettlement({
+                              date: today(),
+                              ownerId: String(item.ownerId),
+                              amount: (item.amountCentavos / 100).toFixed(2),
+                              notes: item.notes,
+                            })
+                          }
+                        >
+                          Load {item.ownerName}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
             <div className="sm:col-span-2">
