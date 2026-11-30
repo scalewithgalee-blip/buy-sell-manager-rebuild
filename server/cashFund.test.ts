@@ -56,6 +56,34 @@ describe("cash-based Next Box Fund", () => {
     expect(nextBoxFundCentavos + inventoryValueCentavos).toBe(28_000_000);
   });
 
+  it("keeps the capital-balanced fund distinct from actual spendable cash", () => {
+    const inventoryValueCentavos = 22_849_000;
+    const capitalBalancedFundCentavos = calculateCapitalBalancedNextBoxFund({
+      ownerCapitalCentavos: 28_000_000,
+      inventoryValueCentavos,
+    });
+    const cashFund = calculateCashBasedNextBoxFund({
+      openingCashCentavos: 4_913_000,
+      baselineCreatedAt: baseline,
+      ...empty,
+      sales: [
+        {
+          saleDate: after(10),
+          createdAt: after(10),
+          cashCollectedCentavos: 11_590_000,
+          isVoided: false,
+        },
+      ],
+    });
+
+    expect(capitalBalancedFundCentavos).toBe(5_151_000);
+    expect(capitalBalancedFundCentavos + inventoryValueCentavos).toBe(
+      28_000_000
+    );
+    expect(cashFund.availableCentavos).toBe(16_503_000);
+    expect(cashFund.availableCentavos).not.toBe(capitalBalancedFundCentavos);
+  });
+
   it("reconstructs weekly capital position and reconciliation delta", () => {
     const history = calculateWeeklyCapitalPositionHistory({
       now: new Date("2026-10-16T12:00:00.000Z"),

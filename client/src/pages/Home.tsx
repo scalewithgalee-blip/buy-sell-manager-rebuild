@@ -151,6 +151,7 @@ const demo = {
   nextBoxFundCentavos: 0,
   capitalBalancedNextBoxFundCentavos: 0,
   actualCashNextBoxFundCentavos: 0,
+  nextBoxFundCashVarianceCentavos: 0,
   capitalReconciliationDeltaCentavos: 0,
   capitalReconciled: true,
   weeklyCapitalPositionHistory: [],
@@ -939,6 +940,10 @@ export default function Home() {
       dashboard.nextBoxFund?.availableCentavos ??
       0
   );
+  const nextBoxFundCashVarianceCentavos = Number(
+    dashboard.nextBoxFundCashVarianceCentavos ??
+      actualCashNextBoxFundCentavos - nextBoxFundCentavos
+  );
   const capitalReconciliationDeltaCentavos = Number(
     dashboard.capitalReconciliationDeltaCentavos ??
       dashboard.inventoryValueCentavos +
@@ -1472,6 +1477,20 @@ export default function Home() {
     },
     onError: error => toast.error(error.message),
   });
+  const upsertVariant = trpc.business.upsertProductVariant.useMutation({
+    onSuccess: result => {
+      const detail =
+        result.unitsDelta === 0
+          ? "Catalog values updated."
+          : `Inventory adjusted by ${result.unitsDelta > 0 ? "+" : ""}${result.unitsDelta} units.`;
+      toast.success(
+        `${result.name} saved. ${detail}`
+      );
+      utils.business.dashboard.invalidate();
+      utils.business.setup.invalidate();
+    },
+    onError: error => toast.error(error.message),
+  });
   const createBackup = trpc.business.createBackup.useMutation({
     onSuccess: result => {
       toast.success(
@@ -1963,7 +1982,7 @@ export default function Home() {
           onClick={() => setShowVariantInventory(current => !current)}
         />
         <MetricCard
-          label="Next Box Fund"
+          label="Capital-balanced Next Box Fund"
           value={peso(nextBoxFundCentavos)}
           hint={
             showRetainedCashBreakdown
@@ -2129,6 +2148,24 @@ export default function Home() {
                   posted owner capital by{" "}
                   {peso(Math.abs(capitalReconciliationDeltaCentavos))}. Review
                   the latest inventory, capital, or reconciliation record.
+                </p>
+              </div>
+            </div>
+          )}
+          {Math.abs(nextBoxFundCashVarianceCentavos) > 1 && (
+            <div className="mx-5 mt-4 flex items-start gap-3 rounded-lg border border-[#f1d59a] bg-[#fff9e8] p-3 text-[#8a6418]">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="text-sm font-semibold">
+                  Cash and capital-balanced funds are different
+                </p>
+                <p className="mt-1 text-xs leading-5">
+                  The displayed capital-balanced fund is {peso(nextBoxFundCentavos)},
+                  while the cash ledger shows {peso(actualCashNextBoxFundCentavos)}.
+                  Difference: {peso(Math.abs(nextBoxFundCashVarianceCentavos))}.
+                  This is not a capital reconciliation error: the figures use
+                  different sources. Use the cash figure for spendable cash and the
+                  capital-balanced figure to reconcile inventory value to posted capital.
                 </p>
               </div>
             </div>
@@ -4827,6 +4864,185 @@ export default function Home() {
               </div>
             ))}
           </div>
+          {canEdit && (
+            <div className="mt-5 space-y-4 border-t border-[#eeeef4] pt-5">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#6d5dfc]">
+                  Admin editor
+                </p>
+                <p className="mt-1 text-sm leading-5 text-[#8d90a2]">
+                  Edit catalog values and the current physical stock balance. A
+                  stock change creates an auditable inventory adjustment; prior
+                  purchases and sales are never rewritten.
+                </p>
+              </div>
+              <div className="space-y-3">
+                {selectableProducts.map((product: any) => {
+                  const draft = variantDrafts[product.id] ?? {
+                    name: product.name,
+                    units: String(
+                      (dashboard.variantInventory ?? []).find(
+                        (item: any) => item.productId === product.id
+                      )?.units ?? 0
+                    ),
+                    unitsPerBox: String(product.unitsPerBox),
+                    costPerBox: String(
+                      (product.costPerUnitCentavos * product.unitsPerBox) / 100
+                    ),
+                    sellingPrice: String(product.sellingPriceCentavos / 100),
+                  };
+                  const updateDraft = (field: keyof typeof draft, value: string) =>
+                    setVariantDrafts(current => ({
+                      ...current,
+                      [product.id]: { ...draft, [field]: value },
+                    }));
+                  return (
+                    <form
+                      key={product.id}
+                      className="rounded-xl border border-[#e5e2fb] bg-white p-4"
+                      onSubmit={event => {
+                        event.preventDefault();
+                        const units = Number(draft.units);
+                        const unitsPerBox = Number(draft.unitsPerBox);
+                        const costPerBox = Number(draft.costPerBox);
+                        const sellingPrice = Number(draft.sellingPrice);
+                        if (!draft.name.trim()) return toast.error("Variant name is required.");
+                        if (!Number.isInteger(units) || units < 0)
+                          return toast.error("Current stock must be a whole number of units.");
+                        if (!Number.isInteger(unitsPerBox) || unitsPerBox <= 0)
+                          return toast.error("Units per box must be a positive whole number.");
+                        if (costPerBox <= 0 || sellingPrice <= 0)
+                          return toast.error("Cost and selling price must be greater than zero.");
+                        upsertVariant.mutate({
+                          productId: product.id,
+                          name: draft.name.trim(),
+                          units,
+                          unitsPerBox,
+                          costPerBoxPesos: costPerBox,
+                          sellingPricePerUnitPesos: sellingPrice,
+                          fundingSource: "retained_cash",
+                          notes: `Admin catalog edit for ${draft.name.trim()}. Stock changes are recorded as an auditable adjustment.`,
+                        });
+                      }}
+                    >
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                        <div className="lg:col-span-2">
+                          <Label>Variant name</Label>
+                          <input
+                            required
+                            value={draft.name}
+                            onChange={event => updateDraft("name", event.target.value)}
+                            className="field mt-1"
+                          />
+                        </div>
+                        <div>
+                          <Label>Current units</Label>
+                          <input
+                            required
+                            min="0"
+                            step="1"
+                            type="number"
+                            value={draft.units}
+                            onChange={event => updateDraft("units", event.target.value)}
+                            className="field mt-1"
+                          />
+                        </div>
+                        <div>
+                          <Label>Units / box</Label>
+                          <input
+                            required
+                            min="1"
+                            step="1"
+                            type="number"
+                            value={draft.unitsPerBox}
+                            onChange={event => updateDraft("unitsPerBox", event.target.value)}
+                            className="field mt-1"
+                          />
+                        </div>
+                        <div>
+                          <Label>Bought / box (₱)</Label>
+                          <input
+                            required
+                            min="0.01"
+                            step="0.01"
+                            type="number"
+                            value={draft.costPerBox}
+                            onChange={event => updateDraft("costPerBox", event.target.value)}
+                            className="field mt-1"
+                          />
+                        </div>
+                        <div>
+                          <Label>Sell / unit (₱)</Label>
+                          <input
+                            required
+                            min="0.01"
+                            step="0.01"
+                            type="number"
+                            value={draft.sellingPrice}
+                            onChange={event => updateDraft("sellingPrice", event.target.value)}
+                            className="field mt-1"
+                          />
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-[#8d90a2]">
+                          Cost / unit: ₱{Number(draft.unitsPerBox) > 0 ? (Number(draft.costPerBox) / Number(draft.unitsPerBox)).toFixed(2) : "0.00"}
+                        </p>
+                        <button
+                          type="submit"
+                          disabled={upsertVariant.isPending}
+                          className="btn-secondary"
+                        >
+                          {upsertVariant.isPending ? "Saving…" : `Save ${draft.name || "variant"}`}
+                        </button>
+                      </div>
+                    </form>
+                  );
+                })}
+              </div>
+              <form
+                className="rounded-xl border border-dashed border-[#c9c3ff] bg-[#faf9ff] p-4"
+                onSubmit={event => {
+                  event.preventDefault();
+                  const units = Number(newVariant.units);
+                  const unitsPerBox = Number(newVariant.unitsPerBox);
+                  const costPerBox = Number(newVariant.costPerBox);
+                  const sellingPrice = Number(newVariant.sellingPrice);
+                  if (!newVariant.name.trim()) return toast.error("Variant name is required.");
+                  if (!Number.isInteger(units) || units < 0)
+                    return toast.error("Starting stock must be a whole number of units.");
+                  if (!Number.isInteger(unitsPerBox) || unitsPerBox <= 0)
+                    return toast.error("Units per box must be a positive whole number.");
+                  if (costPerBox <= 0 || sellingPrice <= 0)
+                    return toast.error("Cost and selling price must be greater than zero.");
+                  upsertVariant.mutate({
+                    name: newVariant.name.trim(),
+                    units,
+                    unitsPerBox,
+                    costPerBoxPesos: costPerBox,
+                    sellingPricePerUnitPesos: sellingPrice,
+                    fundingSource: "retained_cash",
+                    notes: `Created named variant ${newVariant.name.trim()} from Settings.`,
+                  });
+                }}
+              >
+                <p className="font-semibold text-[#17182b]">Add another named variant</p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="lg:col-span-2">
+                    <Label>Variant name</Label>
+                    <input value={newVariant.name} onChange={event => setNewVariant({ ...newVariant, name: event.target.value })} className="field mt-1" />
+                  </div>
+                  <div><Label>Starting units</Label><input min="0" step="1" type="number" value={newVariant.units} onChange={event => setNewVariant({ ...newVariant, units: event.target.value })} className="field mt-1" /></div>
+                  <div><Label>Units / box</Label><input min="1" step="1" type="number" value={newVariant.unitsPerBox} onChange={event => setNewVariant({ ...newVariant, unitsPerBox: event.target.value })} className="field mt-1" /></div>
+                  <div><Label>Bought / box (₱)</Label><input min="0.01" step="0.01" type="number" value={newVariant.costPerBox} onChange={event => setNewVariant({ ...newVariant, costPerBox: event.target.value })} className="field mt-1" /></div>
+                  <div><Label>Sell / unit (₱)</Label><input min="0.01" step="0.01" type="number" value={newVariant.sellingPrice} onChange={event => setNewVariant({ ...newVariant, sellingPrice: event.target.value })} className="field mt-1" /></div>
+                </div>
+                <button type="submit" disabled={upsertVariant.isPending} className="btn-primary mt-4">
+                  {upsertVariant.isPending ? "Saving…" : "Create named variant"}
+                </button>
+              </form>
+            </div>
+          )}
         </section>
       )}
       <div className="grid max-w-5xl gap-5 xl:grid-cols-2">

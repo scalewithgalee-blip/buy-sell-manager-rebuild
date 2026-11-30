@@ -3528,6 +3528,8 @@ export async function getDashboardData(userId: number) {
     nextBoxFundCentavos: capitalBalancedNextBoxFundCentavos,
     capitalBalancedNextBoxFundCentavos,
     actualCashNextBoxFundCentavos: nextBoxFund.availableCentavos,
+    nextBoxFundCashVarianceCentavos:
+      nextBoxFund.availableCentavos - capitalBalancedNextBoxFundCentavos,
     capitalReconciliationDeltaCentavos,
     capitalReconciled: Math.abs(capitalReconciliationDeltaCentavos) <= 1,
     weeklyCapitalPositionHistory,
