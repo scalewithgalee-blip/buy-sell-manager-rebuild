@@ -45,6 +45,7 @@ import {
   saveBackupSchedule,
   updateGuaranteedReturnStatus,
   updateOwnershipRules,
+  upsertProductVariant,
   updateBusinessSettings,
   voidSaleRecord,
 } from "./db";
@@ -386,6 +387,24 @@ export const appRouter = router({
       .mutation(({ ctx, input }) =>
         updateBusinessSettings(ctx.user?.id ?? 0, input)
       ),
+    upsertProductVariant: publicAccessProcedure
+      .input(
+        z.object({
+          productId: z.number().int().positive().optional(),
+          name: z.string().trim().min(1).max(160),
+          units: z.number().int().min(0).max(10_000_000),
+          unitsPerBox: z.number().int().positive().max(100_000),
+          costPerBoxPesos: z.number().positive().max(10_000_000),
+          sellingPricePerUnitPesos: z.number().positive().max(10_000_000),
+          fundingSource: z.enum(["retained_cash", "new_capital", "other"]).optional(),
+          notes: z.string().max(2_000).optional(),
+        })
+      )
+      .mutation(({ ctx, input }) => {
+        if (ctx.user?.role !== "admin" && getPublicAccessRole(ctx.req) !== "admin")
+          throw new TRPCError({ code: "FORBIDDEN", message: "Admin access is required to edit product variants." });
+        return upsertProductVariant(ctx.user?.id ?? 0, input);
+      }),
     dataResilience: publicAccessProcedure.query(({ ctx }) =>
       getDataResilienceOverview(ctx.user?.id ?? 0)
     ),

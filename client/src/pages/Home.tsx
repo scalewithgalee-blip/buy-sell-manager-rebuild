@@ -758,6 +758,20 @@ export default function Home() {
     weeklyUnitsTarget: "100",
     monthlyProfitTarget: "50000",
   });
+  const [variantDrafts, setVariantDrafts] = useState<Record<number, {
+    name: string;
+    units: string;
+    unitsPerBox: string;
+    costPerBox: string;
+    sellingPrice: string;
+  }>>({});
+  const [newVariant, setNewVariant] = useState({
+    name: "Carnival",
+    units: "50",
+    unitsPerBox: "50",
+    costPerBox: "32500",
+    sellingPrice: "680",
+  });
   const [profitSettlement, setProfitSettlement] = useState({
     date: today(),
     ownerId: "",
@@ -945,6 +959,30 @@ export default function Home() {
       ),
     [setup?.products]
   );
+  useEffect(() => {
+    if (!variantProducts.length) return;
+    setVariantDrafts(current => {
+      const next = { ...current };
+      variantProducts.forEach((product: any) => {
+        if (!next[product.id]) {
+          next[product.id] = {
+            name: product.name,
+            units: String(
+              (dashboard.variantInventory ?? []).find(
+                (item: any) => item.productId === product.id
+              )?.units ?? 0
+            ),
+            unitsPerBox: String(product.unitsPerBox),
+            costPerBox: String(
+              (product.costPerUnitCentavos * product.unitsPerBox) / 100
+            ),
+            sellingPrice: String(product.sellingPriceCentavos / 100),
+          };
+        }
+      });
+      return next;
+    });
+  }, [dashboard.variantInventory, variantProducts]);
   const selectableProducts = variantProducts.length
     ? variantProducts
     : (setup?.products ?? []).filter((product: any) => product.active);

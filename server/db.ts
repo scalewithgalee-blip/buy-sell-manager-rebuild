@@ -3925,24 +3925,6 @@ export async function addSaleRecord(
     product.costPerUnitCentavos,
     cashCollectedCentavos
   );
-  const [possibleDuplicate] = await db
-    .select()
-    .from(sales)
-    .where(
-      and(
-        eq(sales.saleDate, saleDate),
-        eq(sales.operatorId, input.operatorId),
-        eq(sales.unitsSold, input.unitsSold),
-        eq(sales.cashCollectedCentavos, cashCollectedCentavos),
-        eq(sales.isVoided, false)
-      )
-    )
-    .limit(1);
-  if (possibleDuplicate && !input.confirmDuplicate) {
-    throw new Error(
-      `Possible duplicate daily sales entry (${possibleDuplicate.recordCode ?? `sale #${possibleDuplicate.id}`}). Review it or confirm this is a separate transaction.`
-    );
-  }
   const inserted = await db.insert(sales).values({
     saleDate,
     operatorId: input.operatorId,
@@ -5004,6 +4986,136 @@ export async function updateBusinessSettings(
     update
   );
   return { success: true };
+}
+
+/**
+ * Creates or updates a named product variant without rewriting historical
+ * transaction snapshots. Stock changes are posted as new inventory movements.
+ */
+export async function upsertProductVariant(
+  userId: number,
+  input: {
+    productId?: number;
+    name: string;
+    units: number;
+    unitsPerBox: number;
+    costPerBoxPesos: number;
+    sellingPricePerUnitPesos: number;
+    fundingSource?: "retained_cash" | "new_capital" | "other";
+    notes?: string;
+  }
+) {
+  await ensureBusinessSetup(userId);
+  const db = await getDb();
+  if (!db) throw new Error("Database is unavailable.");
+  const name = input.name.trim();
+  if (!name) throw new Error("Variant name is required.");
+  if (name.toLowerCase() === "cigarettes")
+    throw new Error("The legacy aggregate product cannot be edited as a named variant.");
+  if (input.units < 0 || input.unitsPerBox <= 0)
+    throw new Error("Units and units per box must be valid positive values.");
+
+  const costPerUnitCentavos = Math.round(
+    pesoToCentavos(input.costPerBoxPesos) / input.unitsPerBox
+  );
+  const sellingPriceCentavos = pesoToCentavos(input.sellingPricePerUnitPesos);
+  if (costPerUnitCentavos <= 0 || sellingPriceCentavos <= 0)
+    throw new Error("Variant prices must be greater than zero.");
+
+  const duplicate = await db
+    .select()
+    .from(products)
+    .where(eq(products.name, name));
+  const duplicateOther = duplicate.find(row => row.id !== input.productId);
+  if (duplicateOther)
+    throw new Error(`A product variant named “${name}” already exists.`);
+
+  let product = input.productId
+    ? (
+        await db
+          .select()
+          .from(products)
+          .where(and(eq(products.id, input.productId), eq(products.active, true)))
+          .limit(1)
+      )[0]
+    : undefined;
+
+  const previousProduct = product;
+  if (!product) {
+    const inserted = await db.insert(products).values({
+      name,
+      supplier: null,
+      costPerUnitCentavos,
+      sellingPriceCentavos,
+      unitsPerBox: input.unitsPerBox,
+      active: true,
+    });
+    const id = Number((inserted as any)[0]?.insertId ?? (inserted as any).insertId);
+    product = (await db.select().from(products).where(eq(products.id, id)).limit(1))[0];
+  } else {
+    await db
+      .update(products)
+      .set({ name, costPerUnitCentavos, sellingPriceCentavos, unitsPerBox: input.unitsPerBox })
+      .where(eq(products.id, product.id));
+    product = { ...product, name, costPerUnitCentavos, sellingPriceCentavos, unitsPerBox: input.unitsPerBox };
+  }
+  if (!product) throw new Error("Variant could not be saved.");
+
+  const inventoryRows = await db
+    .select({ unitsDelta: inventoryTransactions.unitsDelta })
+    .from(inventoryTransactions)
+    .where(eq(inventoryTransactions.productId, product.id));
+  const currentUnits = sum(inventoryRows.map(row => row.unitsDelta));
+  const unitsDelta = input.units - currentUnits;
+  if (unitsDelta !== 0) {
+    const transactionType = unitsDelta > 0 ? "purchase" : "adjustment";
+    const transactionDate = dateAtNoonUtc(dayKey(businessNow()));
+    const description =
+      transactionType === "purchase"
+        ? `Purchased ${name} - catalog stock update`
+        : `Adjusted ${name} - catalog stock update`;
+    const inserted = await db.insert(inventoryTransactions).values({
+      recordCode: "pending",
+      transactionDate,
+      productId: product.id,
+      transactionType,
+      fundingSource: input.fundingSource ?? "retained_cash",
+      unitsDelta,
+      costPerUnitCentavos:
+        unitsDelta > 0
+          ? costPerUnitCentavos
+          : previousProduct?.costPerUnitCentavos ?? costPerUnitCentavos,
+      description,
+      notes:
+        input.notes?.trim() ||
+        `Catalog update for ${name}; historical transaction snapshots were preserved.`,
+      createdBy: userId,
+      updatedBy: userId,
+    });
+    const id = Number((inserted as any)[0]?.insertId ?? (inserted as any).insertId);
+    await db
+      .update(inventoryTransactions)
+      .set({ recordCode: makeRecordCode("inventory", transactionDate, id), updatedBy: userId })
+      .where(eq(inventoryTransactions.id, id));
+  }
+  await recordAudit(
+    userId,
+    input.productId ? "updated" : "created",
+    "product_variant",
+    product.id,
+    `${input.productId ? "Updated" : "Created"} named variant ${name}; future transactions use the new catalog values.`,
+    previousProduct,
+    { ...product, requestedUnits: input.units, currentUnitsBeforeUpdate: currentUnits }
+  );
+  return {
+    success: true,
+    productId: product.id,
+    name: product.name,
+    units: input.units,
+    unitsDelta,
+    costPerUnitCentavos,
+    sellingPriceCentavos,
+  };
 }
 
 export async function getSalesHistory(
