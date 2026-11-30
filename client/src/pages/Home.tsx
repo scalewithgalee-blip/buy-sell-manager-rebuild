@@ -3555,6 +3555,9 @@ export default function Home() {
                       className="flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
+                        <p className="text-xs font-bold uppercase tracking-[.1em] text-[#6d5dfc]">
+                          {item.productName ?? "Legacy product"}
+                        </p>
                         <p className="truncate text-sm font-semibold text-[#2d3040]">
                           {item.description || item.transactionType}
                         </p>

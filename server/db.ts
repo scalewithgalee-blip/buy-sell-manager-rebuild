@@ -1608,6 +1608,7 @@ export function calculateCapitalBalancedInventoryTrace(input: {
   inventory: Array<{
     id: number;
     transactionDate: Date;
+    productName?: string | null;
     createdAt?: Date | string | null;
     transactionType: string;
     fundingSource?: string | null;
@@ -1635,6 +1636,7 @@ export function calculateCapitalBalancedInventoryTrace(input: {
     .map(item => ({
         inventoryId: item.id,
         transactionDate: item.transactionDate,
+        productName: item.productName ?? null,
         transactionType: item.transactionType,
         description: item.description ?? item.transactionType,
         unitsDelta: item.unitsDelta,
@@ -3448,7 +3450,12 @@ export async function getDashboardData(userId: number) {
   const capitalBalancedInventoryTrace = calculateCapitalBalancedInventoryTrace({
     ownerCapitalCentavos: totalOwnerCapitalCentavos,
     costPerUnitCentavos: settings.defaultCostPerUnitCentavos,
-    inventory: currentInventoryRows,
+    inventory: currentInventoryRows.map(row => ({
+      ...row,
+      productName:
+        productRows.find(productRow => productRow.id === row.productId)?.name ??
+        null,
+    })),
   });
   const capitalReconciliationDeltaCentavos =
     currentPositionInventoryValueCentavos +
