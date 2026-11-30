@@ -3951,6 +3951,8 @@ export default function Home() {
               ownerId: Number(profitSettlement.ownerId),
               amountPesos: Number(profitSettlement.amount),
               notes: profitSettlement.notes || undefined,
+              profitWeekStart: selectedSharedSettlementWeek?.startDate,
+              profitWeekEnd: selectedSharedSettlementWeek?.endDate,
             });
           }}
           className={`panel p-5 ${canEdit ? "" : "hidden"}`}

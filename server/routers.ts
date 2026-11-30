@@ -309,6 +309,8 @@ export const appRouter = router({
           amountPesos: z.number().positive(),
           date: day,
           notes: z.string().max(2_000).optional(),
+          profitWeekStart: day.optional(),
+          profitWeekEnd: day.optional(),
         })
       )
       .mutation(({ ctx, input }) =>

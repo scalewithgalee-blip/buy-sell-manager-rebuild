@@ -5815,7 +5815,14 @@ export async function runScheduledBackupForTask(taskUid: string) {
 
 export async function recordProfitDistribution(
   userId: number,
-  input: { ownerId: number; amountPesos: number; date: string; notes?: string }
+  input: {
+    ownerId: number;
+    amountPesos: number;
+    date: string;
+    notes?: string;
+    profitWeekStart?: string;
+    profitWeekEnd?: string;
+  }
 ) {
   await ensureBusinessSetup(userId);
   const db = await getDb();
@@ -5852,13 +5859,20 @@ export async function recordProfitDistribution(
       `${owner.name} has only ₱${(owedCentavos / 100).toLocaleString("en-PH", { minimumFractionDigits: 2 })} profit owed.`
     );
   const distributionDate = dateAtNoonUtc(input.date);
+  const selectedWeekMarker =
+    input.profitWeekStart && input.profitWeekEnd
+      ? `Settlement week: ${input.profitWeekStart} to ${input.profitWeekEnd}`
+      : "";
   const [entry] = await writeProfitLedgerEntries({
     userId,
     entryDate: distributionDate,
     entryType: "distributed",
     allocations: [{ ownerId: owner.id, amountCentavos }],
     description: `Profit distribution to ${owner.name}`,
-    notes: input.notes?.trim() || "Recorded separately from capital.",
+    notes:
+      [selectedWeekMarker, input.notes?.trim()]
+        .filter(Boolean)
+        .join(" — ") || "Recorded separately from capital.",
   });
   await recordAudit(
     userId,
@@ -5971,13 +5985,17 @@ export async function getProfitLedgerData(userId: number) {
             )
             .map(entry => entry.amountCentavos)
         );
+        const weekStartDate = dayKey(start);
+        const weekEndDate = dayKey(new Date(end.getTime() - 86_400_000));
+        const settlementWeekMarker = `Settlement week: ${weekStartDate} to ${weekEndDate}`;
+        const legacyWeekMarker = `Profit distribution for ${weekStartDate} to ${weekEndDate}`;
         const distributedCentavos = sum(
           ownerEntries
             .filter(
               entry =>
                 entry.entryType === "distributed" &&
-                entry.entryDate >= start &&
-                entry.entryDate < end
+                (entry.notes?.includes(settlementWeekMarker) ||
+                  entry.notes?.includes(legacyWeekMarker))
             )
             .map(entry => entry.amountCentavos)
         );
