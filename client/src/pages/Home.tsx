@@ -780,6 +780,7 @@ export default function Home() {
     amount: "",
     notes: "",
   });
+  const [profitSettlementWeekDate, setProfitSettlementWeekDate] = useState(today());
   const [preparedProfitSettlements, setPreparedProfitSettlements] = useState<
     Array<{
       ownerId: number;
@@ -1253,6 +1254,17 @@ export default function Home() {
     entries: [],
     capitalHistoryTimeline: [],
   }) as any;
+  const selectedSharedSettlementWeek =
+    profitSettlementWeekDate >= (profitLedger.currentWeekSettlement?.startDate ?? today()) &&
+    profitSettlementWeekDate <= (profitLedger.currentWeekSettlement?.endDate ?? today())
+      ? profitLedger.currentWeekSettlement
+      : profitSettlementWeekDate >= (profitLedger.previousWeekSettlement?.startDate ?? "") &&
+          profitSettlementWeekDate <= (profitLedger.previousWeekSettlement?.endDate ?? "")
+        ? profitLedger.previousWeekSettlement
+        : null;
+  const selectedSharedSettlementOwner = (
+    selectedSharedSettlementWeek?.owners ?? []
+  ).find((owner: any) => owner.ownerId === Number(profitSettlement.ownerId));
   useEffect(() => {
     if (!profitLedgerQuery.data) return;
     setProfitShareMode(profitLedgerQuery.data.profitShareMode ?? "automatic");
@@ -3956,6 +3968,42 @@ export default function Home() {
           </p>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div>
+              <Label>Profit week</Label>
+              <input
+                required
+                type="date"
+                value={profitSettlementWeekDate}
+                onChange={event => {
+                  const nextDate = event.target.value;
+                  setProfitSettlementWeekDate(nextDate);
+                  const nextWeek =
+                    nextDate >= (profitLedger.currentWeekSettlement?.startDate ?? today()) &&
+                    nextDate <= (profitLedger.currentWeekSettlement?.endDate ?? today())
+                      ? profitLedger.currentWeekSettlement
+                      : nextDate >= (profitLedger.previousWeekSettlement?.startDate ?? "") &&
+                          nextDate <= (profitLedger.previousWeekSettlement?.endDate ?? "")
+                        ? profitLedger.previousWeekSettlement
+                        : null;
+                  const nextOwner = nextWeek?.owners?.find(
+                    (owner: any) => owner.ownerId === Number(profitSettlement.ownerId)
+                  );
+                  setProfitSettlement(current => ({
+                    ...current,
+                    amount: nextOwner
+                      ? (nextOwner.availableToDistributeCentavos / 100).toFixed(2)
+                      : "",
+                    notes: nextWeek
+                      ? `Profit distribution for ${nextWeek.startDate} to ${nextWeek.endDate}`
+                      : "",
+                  }));
+                }}
+                className="field mt-1"
+              />
+              <p className="mt-1 text-[11px] text-[#8d90a2]">
+                Choose a date inside the week whose profit you want to distribute.
+              </p>
+            </div>
+            <div>
               <Label>Date</Label>
               <input
                 required
@@ -3975,12 +4023,21 @@ export default function Home() {
               <select
                 required
                 value={profitSettlement.ownerId}
-                onChange={e =>
-                  setProfitSettlement({
-                    ...profitSettlement,
+                onChange={e => {
+                  const nextOwner = selectedSharedSettlementWeek?.owners?.find(
+                    (owner: any) => owner.ownerId === Number(e.target.value)
+                  );
+                  setProfitSettlement(current => ({
+                    ...current,
                     ownerId: e.target.value,
-                  })
-                }
+                    amount: nextOwner
+                      ? (nextOwner.availableToDistributeCentavos / 100).toFixed(2)
+                      : "",
+                    notes: selectedSharedSettlementWeek
+                      ? `Profit distribution for ${selectedSharedSettlementWeek.startDate} to ${selectedSharedSettlementWeek.endDate}`
+                      : current.notes,
+                  }));
+                }}
                 className="field mt-1"
               >
                 <option value="">Choose owner</option>
@@ -4013,24 +4070,40 @@ export default function Home() {
             </div>
             <div className="sm:col-span-2 rounded-xl border border-[#e5e2fb] bg-[#faf9ff] p-4">
               <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#6d5dfc]">
-                Last completed week
+                Selected profit week
               </p>
               <p className="mt-1 text-sm leading-5 text-[#64687b]">
-                Fill an owner’s unpaid profit from the prior completed Monday–Sunday week. This excludes the current week’s sales.
+                {selectedSharedSettlementWeek
+                  ? `${selectedSharedSettlementWeek.startDate} to ${selectedSharedSettlementWeek.endDate}`
+                  : "Choose a date from the current or previous week."}
               </p>
+              <p className="mt-1 text-sm leading-5 text-[#64687b]">
+                Select a date from a week, then choose Gale or Nikki to fill that owner’s available unpaid profit.
+              </p>
+              {selectedSharedSettlementWeek && (
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {selectedSharedSettlementWeek.owners.map((owner: any) => (
+                    <div key={owner.ownerId} className="rounded-lg bg-white px-3 py-2 text-xs text-[#64687b]">
+                      <span className="font-semibold text-[#2d3040]">{owner.ownerName}</span> available: {peso(owner.availableToDistributeCentavos)}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
                   className="btn-primary"
                   onClick={() =>
                     setPreparedProfitSettlements(
-                      (profitLedger.previousWeekSettlement?.owners ?? [])
+                      (selectedSharedSettlementWeek?.owners ?? [])
                         .filter((owner: any) => owner.availableToDistributeCentavos > 0)
                         .map((owner: any) => ({
                           ownerId: owner.ownerId,
                           ownerName: owner.ownerName,
                           amountCentavos: owner.availableToDistributeCentavos,
-                          notes: `Last week profit distribution (${profitLedger.previousWeekSettlement.startDate} to ${profitLedger.previousWeekSettlement.endDate})`,
+                          notes: selectedSharedSettlementWeek
+                            ? `Profit distribution for ${selectedSharedSettlementWeek.startDate} to ${selectedSharedSettlementWeek.endDate}`
+                            : "",
                         }))
                     )
                   }
@@ -4048,7 +4121,7 @@ export default function Home() {
                 )}
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                {(profitLedger.previousWeekSettlement?.owners ?? [])
+                {(selectedSharedSettlementWeek?.owners ?? [])
                   .filter((owner: any) => owner.availableToDistributeCentavos > 0)
                   .map((owner: any) => (
                     <button
@@ -4060,7 +4133,9 @@ export default function Home() {
                           date: today(),
                           ownerId: String(owner.ownerId),
                           amount: (owner.availableToDistributeCentavos / 100).toFixed(2),
-                          notes: `Last week profit distribution (${profitLedger.previousWeekSettlement.startDate} to ${profitLedger.previousWeekSettlement.endDate})`,
+                          notes: selectedSharedSettlementWeek
+                            ? `Profit distribution for ${selectedSharedSettlementWeek.startDate} to ${selectedSharedSettlementWeek.endDate}`
+                            : "",
                         })
                       }
                     >
@@ -4069,11 +4144,11 @@ export default function Home() {
                     </button>
                   ))}
               </div>
-              {!(profitLedger.previousWeekSettlement?.owners ?? []).some(
+              {!(selectedSharedSettlementWeek?.owners ?? []).some(
                 (owner: any) => owner.availableToDistributeCentavos > 0
               ) && (
                 <p className="mt-3 text-xs text-[#8d90a2]">
-                  No unpaid profit is available for either owner from the prior completed week.
+                  No unpaid profit is available for the selected week, or the selected date is outside the current and previous week.
                 </p>
               )}
               {preparedProfitSettlements.length > 0 && (

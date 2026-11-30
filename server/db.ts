@@ -5956,41 +5956,50 @@ export async function getProfitLedgerData(userId: number) {
   const todayStart = dayStart(businessNow());
   const todayEnd = nextDay(todayStart);
   const weekRanges = getMondayWeekRanges(businessNow());
-  const previousWeekSettlement = ownerRows
-    .filter(owner => owner.name === "Gale" || owner.name === "Nikki")
-    .map(owner => {
-      const ownerEntries = entryRows.filter(entry => entry.ownerId === owner.id);
-      const earnedCentavos = sum(
-        ownerEntries
-          .filter(
-            entry =>
-              (entry.entryType === "earned" || entry.entryType === "adjustment") &&
-              entry.entryDate >= weekRanges.previousWeekStart &&
-              entry.entryDate < weekRanges.previousWeekEnd
-          )
-          .map(entry => entry.amountCentavos)
-      );
-      const distributedCentavos = sum(
-        ownerEntries
-          .filter(
-            entry =>
-              entry.entryType === "distributed" &&
-              entry.entryDate >= weekRanges.previousWeekStart &&
-              entry.entryDate < weekRanges.previousWeekEnd
-          )
-          .map(entry => entry.amountCentavos)
-      );
-      return {
-        ownerId: owner.id,
-        ownerName: owner.name,
-        earnedCentavos,
-        distributedCentavos,
-        availableToDistributeCentavos: Math.max(
-          0,
-          earnedCentavos - distributedCentavos
-        ),
-      };
-    });
+  const settlementForWeek = (start: Date, end: Date) =>
+    ownerRows
+      .filter(owner => owner.name === "Gale" || owner.name === "Nikki")
+      .map(owner => {
+        const ownerEntries = entryRows.filter(entry => entry.ownerId === owner.id);
+        const earnedCentavos = sum(
+          ownerEntries
+            .filter(
+              entry =>
+                (entry.entryType === "earned" || entry.entryType === "adjustment") &&
+                entry.entryDate >= start &&
+                entry.entryDate < end
+            )
+            .map(entry => entry.amountCentavos)
+        );
+        const distributedCentavos = sum(
+          ownerEntries
+            .filter(
+              entry =>
+                entry.entryType === "distributed" &&
+                entry.entryDate >= start &&
+                entry.entryDate < end
+            )
+            .map(entry => entry.amountCentavos)
+        );
+        return {
+          ownerId: owner.id,
+          ownerName: owner.name,
+          earnedCentavos,
+          distributedCentavos,
+          availableToDistributeCentavos: Math.max(
+            0,
+            earnedCentavos - distributedCentavos
+          ),
+        };
+      });
+  const currentWeekSettlement = settlementForWeek(
+    weekRanges.currentWeekStart,
+    weekRanges.currentWeekEnd
+  );
+  const previousWeekSettlement = settlementForWeek(
+    weekRanges.previousWeekStart,
+    weekRanges.previousWeekEnd
+  );
   const dailyGrossProfitCentavos = sum(
     entryRows
       .filter(
@@ -6057,6 +6066,13 @@ export async function getProfitLedgerData(userId: number) {
     totalInvestorCapitalCentavos: currentShares.totalInvestorCapitalCentavos,
     profitShareMode: settingsRows[0]?.profitShareMode ?? "automatic",
     dailyGrossProfitCentavos,
+    currentWeekSettlement: {
+      startDate: dayKey(weekRanges.currentWeekStart),
+      endDate: dayKey(
+        new Date(weekRanges.currentWeekEnd.getTime() - 86_400_000)
+      ),
+      owners: currentWeekSettlement,
+    },
     previousWeekSettlement: {
       startDate: dayKey(weekRanges.previousWeekStart),
       endDate: dayKey(
