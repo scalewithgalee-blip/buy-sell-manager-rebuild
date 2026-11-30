@@ -766,6 +766,7 @@ export default function Home() {
     costPerBox: string;
     sellingPrice: string;
   }>>({});
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [newVariant, setNewVariant] = useState({
     name: "Carnival",
     units: "50",
@@ -966,6 +967,11 @@ export default function Home() {
   );
   useEffect(() => {
     if (!variantProducts.length) return;
+    setSelectedVariantId(current =>
+      current && variantProducts.some(product => product.id === current)
+        ? current
+        : variantProducts[0]?.id ?? null
+    );
     setVariantDrafts(current => {
       const next = { ...current };
       variantProducts.forEach((product: any) => {
@@ -1486,6 +1492,17 @@ export default function Home() {
       toast.success(
         `${result.name} saved. ${detail}`
       );
+      setVariantDrafts({});
+      if (!result.productId) {
+        setNewVariant({
+          name: "",
+          units: "0",
+          unitsPerBox: "50",
+          costPerBox: "",
+          sellingPrice: "",
+        });
+      }
+      setSelectedVariantId(result.productId);
       utils.business.dashboard.invalidate();
       utils.business.setup.invalidate();
     },
@@ -4833,7 +4850,7 @@ export default function Home() {
         info="Named variants are now the source of truth for new shared sales and purchases. Historical records retain their saved values."
         copy="Choose the product variant on each new sale or inventory purchase. The legacy defaults below are retained only for the historical aggregate product and fallback compatibility."
       />
-      {selectableProducts.length > 0 && (
+      <>
         <section className="panel mb-5 max-w-5xl p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -4848,22 +4865,15 @@ export default function Home() {
               </p>
             </div>
             <span className="rounded-lg bg-[#e8fbf4] px-3 py-2 text-xs font-semibold text-[#187653]">
-              {selectableProducts.length} active variants
+              {variantProducts.length} active variants
             </span>
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {selectableProducts.map((product: any) => (
-              <div key={product.id} className="rounded-xl border border-[#eeeef4] bg-[#fbfbfe] p-4">
-                <p className="font-semibold text-[#17182b]">{product.name}</p>
-                <p className="mt-1 text-xs text-[#8d90a2]">
-                  Bought ₱{(product.costPerUnitCentavos * product.unitsPerBox) / 100}/box
-                </p>
-                <p className="mt-1 text-xs text-[#8d90a2]">
-                  Cost ₱{product.costPerUnitCentavos / 100}/unit · Sell ₱{product.sellingPriceCentavos / 100}/unit
-                </p>
-              </div>
-            ))}
-          </div>
+          {variantProducts.length === 0 && (
+            <p className="mt-4 rounded-lg bg-[#fff9e8] p-3 text-sm text-[#8a6418]">
+              No named variants exist yet. Use the creation form below to add the
+              first variant.
+            </p>
+          )}
           {canEdit && (
             <div className="mt-5 space-y-4 border-t border-[#eeeef4] pt-5">
               <div>
@@ -4871,13 +4881,29 @@ export default function Home() {
                   Admin editor
                 </p>
                 <p className="mt-1 text-sm leading-5 text-[#8d90a2]">
-                  Edit catalog values and the current physical stock balance. A
-                  stock change creates an auditable inventory adjustment; prior
-                  purchases and sales are never rewritten.
+                  Choose one named variant to edit. A stock change creates an
+                  auditable inventory adjustment; prior purchases and sales are
+                  never rewritten.
                 </p>
               </div>
+              <div className="max-w-md">
+                <Label>Edit variant</Label>
+                <select
+                  value={selectedVariantId ?? ""}
+                  onChange={event => setSelectedVariantId(Number(event.target.value))}
+                  className="field mt-1"
+                >
+                  {variantProducts.map((product: any) => (
+                    <option key={product.id} value={product.id}>
+                      {product.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="space-y-3">
-                {selectableProducts.map((product: any) => {
+                {variantProducts
+                  .filter((product: any) => product.id === selectedVariantId)
+                  .map((product: any) => {
                   const draft = variantDrafts[product.id] ?? {
                     name: product.name,
                     units: String(
@@ -4998,7 +5024,7 @@ export default function Home() {
                       </div>
                     </form>
                   );
-                })}
+                  })}
               </div>
               <form
                 className="rounded-xl border border-dashed border-[#c9c3ff] bg-[#faf9ff] p-4"
@@ -5044,7 +5070,7 @@ export default function Home() {
             </div>
           )}
         </section>
-      )}
+      </>
       <div className="grid max-w-5xl gap-5 xl:grid-cols-2">
         <form
           onSubmit={e => {
