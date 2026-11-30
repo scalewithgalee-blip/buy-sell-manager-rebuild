@@ -4000,7 +4000,44 @@ export default function Home() {
                 className="field mt-1"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2 rounded-xl border border-[#e5e2fb] bg-[#faf9ff] p-4">
+              <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#6d5dfc]">
+                Last completed week
+              </p>
+              <p className="mt-1 text-sm leading-5 text-[#64687b]">
+                Fill an owner’s unpaid profit from the prior completed Monday–Sunday week. This excludes the current week’s sales.
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {(profitLedger.previousWeekSettlement?.owners ?? [])
+                  .filter((owner: any) => owner.availableToDistributeCentavos > 0)
+                  .map((owner: any) => (
+                    <button
+                      key={owner.ownerId}
+                      type="button"
+                      className="btn-secondary justify-between text-left"
+                      onClick={() =>
+                        setProfitSettlement({
+                          date: today(),
+                          ownerId: String(owner.ownerId),
+                          amount: (owner.availableToDistributeCentavos / 100).toFixed(2),
+                          notes: `Last week profit distribution (${profitLedger.previousWeekSettlement.startDate} to ${profitLedger.previousWeekSettlement.endDate})`,
+                        })
+                      }
+                    >
+                      <span>Fill {owner.ownerName}</span>
+                      <span>{peso(owner.availableToDistributeCentavos)}</span>
+                    </button>
+                  ))}
+              </div>
+              {!(profitLedger.previousWeekSettlement?.owners ?? []).some(
+                (owner: any) => owner.availableToDistributeCentavos > 0
+              ) && (
+                <p className="mt-3 text-xs text-[#8d90a2]">
+                  No unpaid profit is available for either owner from the prior completed week.
+                </p>
+              )}
+            </div>
+            <div className="sm:col-span-2">
               <Label>Optional note</Label>
               <input
                 value={profitSettlement.notes}
